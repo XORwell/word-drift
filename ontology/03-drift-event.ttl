@@ -137,3 +137,12 @@ drift:UnspecifiedShift a skos:Concept ; skos:inScheme drift:DriftTypeScheme ;
     skos:topConceptOf drift:DriftTypeScheme ;
     skos:prefLabel "unspecified shift"@en , "unspezifizierter Wandel"@de ;
     skos:definition "A semantic change attested by a detection benchmark (graded change score) whose direction and type are not specified by the source."@en .
+
+# A word (or sense) that enters the lexicon rather than shifting an existing
+# sense. Used by the neologism entries in data/owid.ttl, where there is no
+# prior sense to drift from (drift:senseFrom is absent). A top concept: a
+# neologism is not a valence, scope or mechanism change of an older sense.
+drift:Neologism a skos:Concept ; skos:inScheme drift:DriftTypeScheme ;
+    skos:topConceptOf drift:DriftTypeScheme ;
+    skos:prefLabel "neologism"@en , "Neologismus"@de ;
+    skos:definition "A new word or a new sense enters the lexicon; there is no earlier sense it shifted from."@en .
