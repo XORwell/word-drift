@@ -148,13 +148,17 @@ wdr:drift-owid-arschgeweih a drift:DriftEvent ;
 
 wdr:drift-owid-aufpoppen a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-aufpoppen ;
-    drift:driftType drift:Broadening,
-        drift:Narrowing ;
-    drift:driftYear "1995"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
-    drift:hasSource wdr:src-owid-404286,
-        wdr:src-owid-404295 ;
+    drift:driftType drift:Broadening ;
+    drift:driftYear "1995"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-404286 ;
     drift:senseTo wdr:sense-owid-aufpoppen .
+
+wdr:drift-owid-aufpoppen-404295 a drift:DriftEvent ;
+    drift:affectsWord wdr:word-owid-aufpoppen-404295 ;
+    drift:driftType drift:Narrowing ;
+    drift:driftYear "2014"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-404295 ;
+    drift:senseTo wdr:sense-owid-aufpoppen-404295 .
 
 wdr:drift-owid-aufreger a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-aufreger ;
@@ -536,12 +540,17 @@ wdr:drift-owid-cyberabwehr a drift:DriftEvent ;
 
 wdr:drift-owid-denglisch a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-denglisch ;
-    drift:driftType drift:Metaphorization,
-        drift:Neologism ;
+    drift:driftType drift:Neologism ;
     drift:driftYear "1995"^^xsd:gYear ;
-    drift:hasSource wdr:src-owid-307980,
-        wdr:src-owid-307998 ;
+    drift:hasSource wdr:src-owid-307980 ;
     drift:senseTo wdr:sense-owid-denglisch .
+
+wdr:drift-owid-denglisch-307998 a drift:DriftEvent ;
+    drift:affectsWord wdr:word-owid-denglisch-307998 ;
+    drift:driftType drift:Neologism ;
+    drift:driftYear "1995"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-307998 ;
+    drift:senseTo wdr:sense-owid-denglisch-307998 .
 
 wdr:drift-owid-der-drops-ist-gelutscht a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-der-drops-ist-gelutscht ;
@@ -905,10 +914,17 @@ wdr:hyp-owid-aldi a drift:CausalHypothesis ;
     drift:aboutDrift wdr:drift-owid-aldi ;
     drift:confidence 0.7 ;
     drift:evidenceType drift:ScholarlyAttestation ;
-    drift:hasSource wdr:src-owid-404063,
-        wdr:src-owid-404094 ;
-    drift:proposedTrigger wdr:trigger-owid-aldi-supermarket-brand,
-        wdr:trigger-owid-rise-of-discount-retail .
+    drift:hasSource wdr:src-owid-404063 ;
+    drift:proposedTrigger wdr:trigger-owid-aldi-supermarket-brand .
+
+wdr:hyp-owid-aldi-404094 a drift:CausalHypothesis ;
+    dct:date "2026-05-23"^^xsd:date ;
+    prov:wasAttributedTo wdr:curator-owid ;
+    drift:aboutDrift wdr:drift-owid-aldi-404094 ;
+    drift:confidence 0.7 ;
+    drift:evidenceType drift:ScholarlyAttestation ;
+    drift:hasSource wdr:src-owid-404094 ;
+    drift:proposedTrigger wdr:trigger-owid-rise-of-discount-retail .
 
 wdr:hyp-owid-aldianer a drift:CausalHypothesis ;
     dct:date "2026-05-23"^^xsd:date ;
@@ -3364,10 +3380,17 @@ wdr:hyp-owid-chill-out a drift:CausalHypothesis ;
     drift:aboutDrift wdr:drift-owid-chill-out ;
     drift:confidence 0.7 ;
     drift:evidenceType drift:ScholarlyAttestation ;
-    drift:hasSource wdr:src-owid-298291,
-        wdr:src-owid-401442 ;
-    drift:proposedTrigger wdr:trigger-owid-lifestyle-trends,
-        wdr:trigger-owid-technoparty-scene .
+    drift:hasSource wdr:src-owid-298291 ;
+    drift:proposedTrigger wdr:trigger-owid-technoparty-scene .
+
+wdr:hyp-owid-chill-out-401442 a drift:CausalHypothesis ;
+    dct:date "2026-05-23"^^xsd:date ;
+    prov:wasAttributedTo wdr:curator-owid ;
+    drift:aboutDrift wdr:drift-owid-chill-out-401442 ;
+    drift:confidence 0.7 ;
+    drift:evidenceType drift:ScholarlyAttestation ;
+    drift:hasSource wdr:src-owid-401442 ;
+    drift:proposedTrigger wdr:trigger-owid-lifestyle-trends .
 
 wdr:hyp-owid-chill-out-raum a drift:CausalHypothesis ;
     dct:date "2026-05-23"^^xsd:date ;
@@ -3393,10 +3416,17 @@ wdr:hyp-owid-chillen a drift:CausalHypothesis ;
     drift:aboutDrift wdr:drift-owid-chillen ;
     drift:confidence 0.7 ;
     drift:evidenceType drift:ScholarlyAttestation ;
-    drift:hasSource wdr:src-owid-298288,
-        wdr:src-owid-401441 ;
-    drift:proposedTrigger wdr:trigger-owid-lifestyle-trends,
-        wdr:trigger-owid-techno-subculture .
+    drift:hasSource wdr:src-owid-298288 ;
+    drift:proposedTrigger wdr:trigger-owid-techno-subculture .
+
+wdr:hyp-owid-chillen-401441 a drift:CausalHypothesis ;
+    dct:date "2026-05-23"^^xsd:date ;
+    prov:wasAttributedTo wdr:curator-owid ;
+    drift:aboutDrift wdr:drift-owid-chillen-401441 ;
+    drift:confidence 0.7 ;
+    drift:evidenceType drift:ScholarlyAttestation ;
+    drift:hasSource wdr:src-owid-401441 ;
+    drift:proposedTrigger wdr:trigger-owid-lifestyle-trends .
 
 wdr:hyp-owid-chillig a drift:CausalHypothesis ;
     dct:date "2026-05-23"^^xsd:date ;
@@ -4521,13 +4551,17 @@ wdr:drift-owid-alcopop a drift:DriftEvent ;
 
 wdr:drift-owid-aldi a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-aldi ;
-    drift:driftType drift:Metonymization,
-        drift:Neologism ;
-    drift:driftYear "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
-    drift:hasSource wdr:src-owid-404063,
-        wdr:src-owid-404094 ;
+    drift:driftType drift:Neologism ;
+    drift:driftYear "2004"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-404063 ;
     drift:senseTo wdr:sense-owid-aldi .
+
+wdr:drift-owid-aldi-404094 a drift:DriftEvent ;
+    drift:affectsWord wdr:word-owid-aldi-404094 ;
+    drift:driftType drift:Metonymization ;
+    drift:driftYear "1995"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-404094 ;
+    drift:senseTo wdr:sense-owid-aldi-404094 .
 
 wdr:drift-owid-aldianer a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-aldianer ;
@@ -6436,11 +6470,16 @@ wdr:drift-owid-chiasamen a drift:DriftEvent ;
 wdr:drift-owid-chill-out a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-chill-out ;
     drift:driftType drift:Neologism ;
-    drift:driftYear "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
-    drift:hasSource wdr:src-owid-298291,
-        wdr:src-owid-401442 ;
+    drift:driftYear "1995"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-298291 ;
     drift:senseTo wdr:sense-owid-chill-out .
+
+wdr:drift-owid-chill-out-401442 a drift:DriftEvent ;
+    drift:affectsWord wdr:word-owid-chill-out-401442 ;
+    drift:driftType drift:Neologism ;
+    drift:driftYear "2004"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-401442 ;
+    drift:senseTo wdr:sense-owid-chill-out-401442 .
 
 wdr:drift-owid-chill-out-raum a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-chill-out-raum ;
@@ -6458,13 +6497,17 @@ wdr:drift-owid-chill-out-room a drift:DriftEvent ;
 
 wdr:drift-owid-chillen a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-chillen ;
-    drift:driftType drift:Broadening,
-        drift:Neologism ;
-    drift:driftYear "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
-    drift:hasSource wdr:src-owid-298288,
-        wdr:src-owid-401441 ;
+    drift:driftType drift:Neologism ;
+    drift:driftYear "1995"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-298288 ;
     drift:senseTo wdr:sense-owid-chillen .
+
+wdr:drift-owid-chillen-401441 a drift:DriftEvent ;
+    drift:affectsWord wdr:word-owid-chillen-401441 ;
+    drift:driftType drift:Broadening ;
+    drift:driftYear "2004"^^xsd:gYear ;
+    drift:hasSource wdr:src-owid-401441 ;
+    drift:senseTo wdr:sense-owid-chillen-401441 .
 
 wdr:drift-owid-chillig a drift:DriftEvent ;
     drift:affectsWord wdr:word-owid-chillig ;
@@ -9209,12 +9252,16 @@ wdr:word-owid-alcopop a drift:Word ;
     drift:writtenForm "Alcopop"@de .
 
 wdr:word-owid-aldi a drift:Word ;
-    rdfs:label "Aldi-[...]"@de,
-        "[...]-Aldi"@de ;
+    rdfs:label "Aldi-[...]"@de ;
     ontolex:sense wdr:sense-owid-aldi ;
     drift:language "de" ;
-    drift:writtenForm "Aldi-[...]"@de,
-        "[...]-Aldi"@de .
+    drift:writtenForm "Aldi-[...]"@de .
+
+wdr:word-owid-aldi-404094 a drift:Word ;
+    rdfs:label "[...]-Aldi"@de ;
+    ontolex:sense wdr:sense-owid-aldi-404094 ;
+    drift:language "de" ;
+    drift:writtenForm "[...]-Aldi"@de .
 
 wdr:word-owid-aldianer a drift:Word ;
     rdfs:label "Aldianer"@de ;
@@ -9669,6 +9716,12 @@ wdr:word-owid-aufgestellt a drift:Word ;
 wdr:word-owid-aufpoppen a drift:Word ;
     rdfs:label "aufpoppen"@de ;
     ontolex:sense wdr:sense-owid-aufpoppen ;
+    drift:language "de" ;
+    drift:writtenForm "aufpoppen"@de .
+
+wdr:word-owid-aufpoppen-404295 a drift:Word ;
+    rdfs:label "aufpoppen"@de ;
+    ontolex:sense wdr:sense-owid-aufpoppen-404295 ;
     drift:language "de" ;
     drift:writtenForm "aufpoppen"@de .
 
@@ -11172,6 +11225,12 @@ wdr:word-owid-chill-out a drift:Word ;
     drift:language "de" ;
     drift:writtenForm "Chill-out"@de .
 
+wdr:word-owid-chill-out-401442 a drift:Word ;
+    rdfs:label "Chill-out"@de ;
+    ontolex:sense wdr:sense-owid-chill-out-401442 ;
+    drift:language "de" ;
+    drift:writtenForm "Chill-out"@de .
+
 wdr:word-owid-chill-out-raum a drift:Word ;
     rdfs:label "Chill-out-Raum"@de ;
     ontolex:sense wdr:sense-owid-chill-out-raum ;
@@ -11187,6 +11246,12 @@ wdr:word-owid-chill-out-room a drift:Word ;
 wdr:word-owid-chillen a drift:Word ;
     rdfs:label "chillen"@de ;
     ontolex:sense wdr:sense-owid-chillen ;
+    drift:language "de" ;
+    drift:writtenForm "chillen"@de .
+
+wdr:word-owid-chillen-401441 a drift:Word ;
+    rdfs:label "chillen"@de ;
+    ontolex:sense wdr:sense-owid-chillen-401441 ;
     drift:language "de" ;
     drift:writtenForm "chillen"@de .
 
@@ -11689,12 +11754,16 @@ wdr:word-owid-den-x-name-einer-person-machen a drift:Word ;
     drift:writtenForm "den X [Name einer Person] machen"@de .
 
 wdr:word-owid-denglisch a drift:Word ;
-    rdfs:label "Denglisch"@de,
-        "denglisch"@de ;
+    rdfs:label "Denglisch"@de ;
     ontolex:sense wdr:sense-owid-denglisch ;
     drift:language "de" ;
-    drift:writtenForm "Denglisch"@de,
-        "denglisch"@de .
+    drift:writtenForm "Denglisch"@de .
+
+wdr:word-owid-denglisch-307998 a drift:Word ;
+    rdfs:label "denglisch"@de ;
+    ontolex:sense wdr:sense-owid-denglisch-307998 ;
+    drift:language "de" ;
+    drift:writtenForm "denglisch"@de .
 
 wdr:word-owid-der-drops-ist-gelutscht a drift:Word ;
     rdfs:label "der Drops ist gelutscht"@de ;
@@ -12183,14 +12252,16 @@ wdr:sense-owid-alcopop a drift:Sense ;
         "alcohol-flavored soft drink marketed to youth"@en .
 
 wdr:sense-owid-aldi a drift:Sense ;
-    drift:connotation drift:Negative,
-        drift:Neutral ;
-    drift:firstAttested "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
-    drift:gloss "Unternehmen, das – dem Lebensmitteldiscounter Aldi ähnlich – ein preiswertes und im Angebot reduziertes Sortiment anbietet"@de,
-        "von geringem Anspruch und daher preisgünstig, was mit dem Lebensmitteldiscounter Aldi in Verbindung gebracht wird"@de,
-        "discount retail chain imitating Aldi"@en,
+    drift:connotation drift:Negative ;
+    drift:firstAttested "2004"^^xsd:gYear ;
+    drift:gloss "von geringem Anspruch und daher preisgünstig, was mit dem Lebensmitteldiscounter Aldi in Verbindung gebracht wird"@de,
         "low-quality and inexpensive"@en .
+
+wdr:sense-owid-aldi-404094 a drift:Sense ;
+    drift:connotation drift:Neutral ;
+    drift:firstAttested "1995"^^xsd:gYear ;
+    drift:gloss "Unternehmen, das – dem Lebensmitteldiscounter Aldi ähnlich – ein preiswertes und im Angebot reduziertes Sortiment anbietet"@de,
+        "discount retail chain imitating Aldi"@en .
 
 wdr:sense-owid-aldianer a drift:Sense ;
     drift:connotation drift:Neutral ;
@@ -12644,11 +12715,14 @@ wdr:sense-owid-aufgestellt a drift:Sense ;
 
 wdr:sense-owid-aufpoppen a drift:Sense ;
     drift:connotation drift:Neutral ;
-    drift:firstAttested "1995"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:firstAttested "1995"^^xsd:gYear ;
     drift:gloss "etwas aufpeppen, etwas poppig, auffällig gestalten"@de,
-        "saisonal oder einem Trend folgend, vorübergehend an einem (unkonventionellen) Ort öffnen"@de,
-        "to make something poppy or noticeable"@en,
+        "to make something poppy or noticeable"@en .
+
+wdr:sense-owid-aufpoppen-404295 a drift:Sense ;
+    drift:connotation drift:Neutral ;
+    drift:firstAttested "2014"^^xsd:gYear ;
+    drift:gloss "saisonal oder einem Trend folgend, vorübergehend an einem (unkonventionellen) Ort öffnen"@de,
         "to open temporarily at unconventional places following trends"@en .
 
 wdr:sense-owid-aufreger a drift:Sense ;
@@ -14147,11 +14221,14 @@ wdr:sense-owid-chiasamen a drift:Sense ;
 
 wdr:sense-owid-chill-out a drift:Sense ;
     drift:connotation drift:Neutral ;
-    drift:firstAttested "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:firstAttested "1995"^^xsd:gYear ;
     drift:gloss "das Entspannen bei sanfter Musik und beruhigenden Videoclips in speziell dafür eingerichteten Räumen nach intensivem Tanzen auf einer Technoparty"@de,
-        "das Sich-Entspannen, Sich-Ausruhen"@de,
-        "relaxing with soft music in a dedicated space after dancing at a techno party"@en,
+        "relaxing with soft music in a dedicated space after dancing at a techno party"@en .
+
+wdr:sense-owid-chill-out-401442 a drift:Sense ;
+    drift:connotation drift:Neutral ;
+    drift:firstAttested "2004"^^xsd:gYear ;
+    drift:gloss "das Sich-Entspannen, Sich-Ausruhen"@de,
         "the act of relaxing or unwinding"@en .
 
 wdr:sense-owid-chill-out-raum a drift:Sense ;
@@ -14168,11 +14245,14 @@ wdr:sense-owid-chill-out-room a drift:Sense ;
 
 wdr:sense-owid-chillen a drift:Sense ;
     drift:connotation drift:Neutral ;
-    drift:firstAttested "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:firstAttested "1995"^^xsd:gYear ;
     drift:gloss "sich bei sanfter Musik und beruhigenden Videoclips in speziell dafür eingerichteten Räumen nach intensivem Tanzen auf einer Technoparty entspannen"@de,
-        "sich entspannen, sich ausruhen"@de,
-        "to relax after techno party dancing"@en,
+        "to relax after techno party dancing"@en .
+
+wdr:sense-owid-chillen-401441 a drift:Sense ;
+    drift:connotation drift:Neutral ;
+    drift:firstAttested "2004"^^xsd:gYear ;
+    drift:gloss "sich entspannen, sich ausruhen"@de,
         "to relax in general, not limited to techno parties"@en .
 
 wdr:sense-owid-chillig a drift:Sense ;
@@ -14677,9 +14757,13 @@ wdr:sense-owid-denglisch a drift:Sense ;
     drift:connotation drift:Neutral ;
     drift:firstAttested "1995"^^xsd:gYear ;
     drift:gloss "Deutsch, das als stark durch das Englische beeinflusst gesehen wird"@de,
-        "die als stark durch das Englische beeinflusst gesehene deutsche Sprache betreffend"@de,
-        "German heavily influenced by English"@en,
-        "decision has been made"@en .
+        "German heavily influenced by English"@en .
+
+wdr:sense-owid-denglisch-307998 a drift:Sense ;
+    drift:connotation drift:Neutral ;
+    drift:firstAttested "1995"^^xsd:gYear ;
+    drift:gloss "die als stark durch das Englische beeinflusst gesehene deutsche Sprache betreffend"@de,
+        "relating to German that is seen as heavily influenced by English"@en .
 
 wdr:sense-owid-der-drops-ist-gelutscht a drift:Sense ;
     drift:connotation drift:Negative ;
@@ -16572,8 +16656,7 @@ wdr:trigger-owid-1990s-youth-fashion a drift:TriggerEvent ;
 
 wdr:trigger-owid-aldi-supermarket-chain a drift:TriggerEvent ;
     rdfs:label "Aldi supermarket chain"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Economic .
 
 wdr:trigger-owid-arab-spring a drift:TriggerEvent ;
@@ -16583,8 +16666,7 @@ wdr:trigger-owid-arab-spring a drift:TriggerEvent ;
 
 wdr:trigger-owid-automotive-technology a drift:TriggerEvent ;
     rdfs:label "automotive technology"@en ;
-    drift:eventDate "2004"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "2004"^^xsd:gYear ;
     drift:triggerCategory drift:Technology .
 
 wdr:trigger-owid-biotechnology a drift:TriggerEvent ;
@@ -16609,14 +16691,12 @@ wdr:trigger-owid-cloud-computing a drift:TriggerEvent ;
 
 wdr:trigger-owid-colloquial-language-shift a drift:TriggerEvent ;
     rdfs:label "colloquial language shift"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Linguistic .
 
 wdr:trigger-owid-digital-technology a drift:TriggerEvent ;
     rdfs:label "digital technology"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Technology .
 
 wdr:trigger-owid-email-technology-adoption a drift:TriggerEvent ;
@@ -16636,15 +16716,13 @@ wdr:trigger-owid-environmental-movement a drift:TriggerEvent ;
 
 wdr:trigger-owid-extreme-sports-culture a drift:TriggerEvent ;
     rdfs:label "extreme sports culture"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2005"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Cultural,
         drift:Sport .
 
 wdr:trigger-owid-fitness-trends a drift:TriggerEvent ;
     rdfs:label "fitness trends"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Health .
 
 wdr:trigger-owid-hartz-iv-labor-market-reform a drift:TriggerEvent ;
@@ -16679,8 +16757,7 @@ wdr:trigger-owid-internet-culture a drift:TriggerEvent ;
 
 wdr:trigger-owid-internet-technology a drift:TriggerEvent ;
     rdfs:label "internet technology"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Technology .
 
 wdr:trigger-owid-lifestyle-trends a drift:TriggerEvent ;
@@ -16721,8 +16798,7 @@ wdr:trigger-owid-retail-automation a drift:TriggerEvent ;
 
 wdr:trigger-owid-social-welfare-policies a drift:TriggerEvent ;
     rdfs:label "social welfare policies"@en ;
-    drift:eventDate "2004"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "2004"^^xsd:gYear ;
     drift:triggerCategory drift:Political,
         drift:Social .
 
@@ -16783,30 +16859,26 @@ wdr:trigger-owid-media-globalization a drift:TriggerEvent ;
     drift:triggerCategory drift:Media .
 
 wdr:trigger-owid-migration-policy a drift:TriggerEvent ;
-    rdfs:label "Migration policy"@en,
-        "migration policy"@en ;
+    rdfs:label "Migration policy"@en ;
     drift:eventDate "2014"^^xsd:gYear ;
     drift:triggerCategory drift:Political,
         drift:Social .
 
 wdr:trigger-owid-sharing-economy a drift:TriggerEvent ;
     rdfs:label "sharing economy"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Economic,
         drift:Technology .
 
 wdr:trigger-owid-social-media a drift:TriggerEvent ;
     rdfs:label "social media"@en ;
-    drift:eventDate "2004"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "2004"^^xsd:gYear ;
     drift:triggerCategory drift:Media,
         drift:Technology .
 
 wdr:trigger-owid-specialty-coffee-culture a drift:TriggerEvent ;
     rdfs:label "specialty coffee culture"@en ;
-    drift:eventDate "2004"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "2004"^^xsd:gYear ;
     drift:triggerCategory drift:Cultural .
 
 wdr:trigger-owid-technoparty-scene a drift:TriggerEvent ;
@@ -16831,9 +16903,7 @@ wdr:trigger-owid-extreme-sports a drift:TriggerEvent ;
 
 wdr:trigger-owid-fashion-trends a drift:TriggerEvent ;
     rdfs:label "fashion trends"@en ;
-    drift:eventDate "1995"^^xsd:gYear,
-        "2004"^^xsd:gYear,
-        "2014"^^xsd:gYear ;
+    drift:eventDate "1995"^^xsd:gYear ;
     drift:triggerCategory drift:Cultural .
 
 wdr:trigger-owid-internet-chat-rooms a drift:TriggerEvent ;
