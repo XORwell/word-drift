@@ -94,7 +94,7 @@ GIT_TOKEN=<token with read access to Trails> docker compose build
 docker compose up -d                          # http://127.0.0.1:8080
 ```
 
-The token is passed as a BuildKit secret and does not end up in an image layer. Once the Trails repository is public, an empty `GIT_TOKEN=` is enough.
+The token is passed as a BuildKit secret. It reaches git through a credential helper, so it ends up neither in an image layer nor in the build output. Once the Trails repository is public, an empty `GIT_TOKEN=` is enough.
 
 The container runs as a non-root user with a read-only file system and is published on the loopback interface only.
 

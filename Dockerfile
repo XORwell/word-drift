@@ -21,14 +21,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 # repository cannot be read. Pin TRAILS_REF to a commit for reproducible builds:
 #   --build-arg TRAILS_REF=git+https://github.com/XORwell/trails.git@<commit>#subdirectory=python
 ARG TRAILS_REF=git+https://github.com/XORwell/trails.git#subdirectory=python
-RUN --mount=type=secret,id=git_token \
-    TOKEN="$(cat /run/secrets/git_token 2>/dev/null || true)"; \
-    if [ -n "$TOKEN" ]; then \
-        REF="$(printf %s "$TRAILS_REF" | sed "s#https://#https://oauth2:${TOKEN}@#")"; \
-    else \
-        REF="$TRAILS_REF"; \
+# The token is handed to git through a credential helper that reads the secret
+# file. It is never part of a URL: pip prints the URLs it clones, and a token
+# in the URL would end up in the build log.
+RUN --mount=type=secret,id=git_token,target=/run/secrets/git_token,required=false \
+    export GIT_TERMINAL_PROMPT=0; \
+    if [ -s /run/secrets/git_token ]; then \
+        export GIT_CONFIG_COUNT=1 \
+               GIT_CONFIG_KEY_0=credential.helper \
+               GIT_CONFIG_VALUE_0='!f() { echo username=oauth2; echo "password=$(cat /run/secrets/git_token)"; }; f'; \
     fi; \
-    pip install --no-cache-dir "trails[http] @ ${REF}"
+    pip install --no-cache-dir "trails[http] @ ${TRAILS_REF}"
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
