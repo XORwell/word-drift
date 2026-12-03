@@ -3,43 +3,53 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# System deps: git to fetch Trails from source, curl for the healthcheck,
-# ca-certificates + libssl for pyoxigraph's TLS.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git curl libssl-dev ca-certificates \
+# git is needed to fetch Trails from source.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Install Trails from the framework repo. The `trails` package lives in the
-# `python/` subdirectory; the build backend is setuptools (pure Python — the
-# kernel falls back to the pyoxigraph `_pybackend` store, so no Rust toolchain
-# is needed). If framework.trails is hosted in a private repo, the build needs a
-# read token, passed as a BuildKit secret (never written to an image layer):
+# Trails is not on PyPI; it is installed from its git repository. The package
+# lives in the `python/` subdirectory and builds with setuptools (pure Python:
+# the kernel uses the pyoxigraph backend, so no Rust toolchain is needed).
+#
+# While that repository is private, the build needs a read token, passed as a
+# BuildKit secret so it is never written to an image layer:
 #
 #   DOCKER_BUILDKIT=1 docker build \
-#       --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift-on-trails .
+#       --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift .
 #
-# Without the secret it falls back to TRAILS_REF (works only if the repo is
-# public). No silent `|| echo` fallback — a missing Trails fails the build.
+# Without the secret the build uses TRAILS_REF as is and fails if the
+# repository cannot be read. Pin TRAILS_REF to a commit for reproducible builds:
+#   --build-arg TRAILS_REF=git+https://github.com/XORwell/trails.git@<commit>#subdirectory=python
 ARG TRAILS_REF=git+https://github.com/XORwell/trails.git#subdirectory=python
 RUN --mount=type=secret,id=git_token \
     TOKEN="$(cat /run/secrets/git_token 2>/dev/null || true)"; \
     if [ -n "$TOKEN" ]; then \
-        pip install --no-cache-dir \
-            "trails[http] @ git+https://oauth2:${TOKEN}@github.com/XORwell/trails.git#subdirectory=python"; \
+        REF="$(printf %s "$TRAILS_REF" | sed "s#https://#https://oauth2:${TOKEN}@#")"; \
     else \
-        pip install --no-cache-dir "trails[http] @ ${TRAILS_REF}"; \
-    fi
+        REF="$TRAILS_REF"; \
+    fi; \
+    pip install --no-cache-dir "trails[http] @ ${REF}"
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-ENV PORT=8080
-ENV WORD_DRIFT_STORE=/data/wd-store
-ENV TRAILS_ENV=production
+# The files behind the downloads page are build products, not part of the repo.
+RUN python scripts/export-downloads.py
 
-VOLUME ["/data"]
+# The app only reads its sources; run it without root.
+RUN useradd --system --no-create-home worddrift
+USER worddrift
+
+ENV HOST=0.0.0.0 \
+    PORT=8080 \
+    TRAILS_ENV=production
+
 EXPOSE 8080
+
+# Loading the sources takes about 5 s before the port opens.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ.get('PORT', '8080'), timeout=5)"]
 
 CMD ["python", "app.py"]

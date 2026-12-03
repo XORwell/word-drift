@@ -6,7 +6,13 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "ontology/**"
+      - "examples/**"
+      - "data/**"
+      - "scripts/export-downloads.py"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +37,12 @@ jobs:
       # is committed -- no manual flag, nothing to forget. (stdlib only.)
       - name: Set Datenschutz hosting disclosure to GitHub Pages
         run: python scripts/set-hosting.py --target github
+      # The files behind the downloads page are build products of the Turtle
+      # sources and are not committed (site/downloads/ is ignored).
+      - name: Build the dataset downloads
+        run: |
+          pip install --quiet "rdflib>=7.0"
+          python scripts/export-downloads.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
