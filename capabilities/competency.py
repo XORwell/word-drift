@@ -5,14 +5,30 @@ returns a list of dicts. These are the 12 competency questions that define
 the knowledge graph's scope and are used both as Trails @capability handlers
 (in app.py) and as direct REST API endpoints (GET /api/cq/NN).
 
-Query sources: /tmp/word-drift-orig/queries/competency/cq*.rq
+Caller-supplied values never reach a query by string formatting: text is
+passed as a ``$name`` parameter, which Trails serialises as an escaped,
+typed literal, and numbers are coerced to ``int`` and range-checked first.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from trails.context import KG
+# Bounds shared with the HTTP layer (app.py) so both reject the same input.
+MAX_LIMIT = 500
+YEAR_MIN, YEAR_MAX = 1000, 2200
+
+
+def _bounded_int(value: Any, *, name: str, low: int, high: int) -> int:
+    """Coerce *value* to an int within ``[low, high]`` or raise ValueError."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer, got {value!r}")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be an integer, got {value!r}") from None
+    if not low <= number <= high:
+        raise ValueError(f"{name} must be between {low} and {high}, got {number}")
+    return number
 
 
 # ---------------------------------------------------------------------------
@@ -27,33 +43,34 @@ def cq01_most_reframed(kg: Any, *, limit: int = 10) -> list[dict[str, Any]]:
     kg:
         Trails KG object (ctx.kg).
     limit:
-        Maximum number of rows to return (default 10).
+        Maximum number of rows to return (default 10, at most ``MAX_LIMIT``).
 
     Returns
     -------
     list of dicts with keys: triggerLabel, eventYear, wordCount, words
     """
-    sparql = """
+    limit = _bounded_int(limit, name="limit", low=1, high=MAX_LIMIT)
+    sparql = f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 
 SELECT ?triggerLabel ?eventYear
        (COUNT(DISTINCT ?word) AS ?wordCount)
        (GROUP_CONCAT(DISTINCT ?writtenForm; SEPARATOR=", ") AS ?words)
-WHERE {
+WHERE {{
   ?hyp a drift:CausalHypothesis ;
        drift:aboutDrift ?driftEvent ;
        drift:proposedTrigger ?trigger .
   ?driftEvent drift:affectsWord ?word .
   ?word drift:writtenForm ?writtenForm .
-  OPTIONAL { ?trigger rdfs:label ?triggerLabel . FILTER(lang(?triggerLabel) = "en") }
-  OPTIONAL { ?trigger drift:eventDate ?eventYear . }
-}
+  OPTIONAL {{ ?trigger rdfs:label ?triggerLabel . FILTER(lang(?triggerLabel) = "en") }}
+  OPTIONAL {{ ?trigger drift:eventDate ?eventYear . }}
+}}
 GROUP BY ?trigger ?triggerLabel ?eventYear
-ORDER BY DESC(?wordCount) ?eventYear
+ORDER BY DESC(?wordCount) ?eventYear ?triggerLabel
+LIMIT {limit}
 """
-    results = kg.query(sparql)
-    return results[:limit]
+    return kg.query(sparql)
 
 
 # ---------------------------------------------------------------------------
@@ -76,12 +93,12 @@ def cq02_hypotheses_for_word(
     -------
     list of dicts with keys: word, trigger, evidence, confidence
     """
-    sparql = f"""
+    sparql = """
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT ?word ?trigger ?evidence ?confidence WHERE {{
+SELECT ?word ?trigger ?evidence ?confidence WHERE {
   ?h a drift:CausalHypothesis ;
      drift:aboutDrift ?e ;
      drift:proposedTrigger ?tr ;
@@ -89,15 +106,15 @@ SELECT ?word ?trigger ?evidence ?confidence WHERE {{
      drift:confidence ?confidence .
   ?e drift:affectsWord ?w .
   ?w drift:writtenForm ?word .
-  FILTER(STR(?word) = "{word}")
+  FILTER(STR(?word) = $word)
   ?tr rdfs:label ?trigger .
   FILTER(lang(?trigger) = "en")
   ?ev skos:prefLabel ?evidence .
   FILTER(lang(?evidence) = "en")
-}}
-ORDER BY DESC(?confidence) ?evidence
+}
+ORDER BY DESC(?confidence) ?evidence ?trigger
 """
-    return kg.query(sparql)
+    return kg.query(sparql, word=str(word))
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +254,8 @@ def cq06_triggers_in_date_range(
     -------
     list of dicts with keys: triggerLabel, year, category, words
     """
+    year_from = _bounded_int(year_from, name="year_from", low=YEAR_MIN, high=YEAR_MAX)
+    year_to = _bounded_int(year_to, name="year_to", low=YEAR_MIN, high=YEAR_MAX)
     sparql = f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>

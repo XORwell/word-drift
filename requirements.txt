@@ -1,9 +1,14 @@
-# Trails framework (install from local checkout for development)
-# trails[http,llm] @ git+https://github.com/XORwell/trails.git
-# For development: pip install -e ../framework.trails/python
+# word-drift runs on the Trails framework, which is not on PyPI. Install it
+# first, from a checkout or straight from git (see README, "Install"):
+#
+#   pip install "trails[http] @ git+https://github.com/XORwell/trails.git#subdirectory=python"
+#   pip install -e ../trails/python[http]      # from a local checkout
+#
+# Then: pip install -r requirements.txt
 
-# Core Trails
-pyoxigraph>=0.3
+# Store and RDF parsing (also Trails dependencies; pinned here to the
+# ranges word-drift is tested with)
+pyoxigraph>=0.4
 rdflib>=7.0
 
 # HTTP serving
@@ -11,9 +16,5 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 starlette>=0.36
 
-# Data quality
-pyshacl>=0.25
-
-# (Optional) LLM features
-# anthropic>=0.30
-# openai>=1.0
+# Data checks (scripts/check-data.py, `make validate`)
+pyshacl>=0.26

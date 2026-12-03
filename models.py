@@ -5,6 +5,15 @@ additionally annotated with a @shape (the SHACL layer) so that the
 framework can validate instances on write and export constraints as
 SHACL Turtle.
 
+Status: schema declaration only.  ``@node_type`` mints its class IRI from
+the project name (``trails://word-drift/Word``), while the dataset loaded
+from Turtle uses the ontology IRIs (``drift:Word``).  The two do not meet:
+``Word.where(...)``, the adapter's ``/graphql`` types and the ``@shape``
+checks therefore see none of the loaded data, and nothing in ``app.py``
+reads through these models.  The dataset is checked against the SHACL
+files in ``shapes/`` instead (``make validate``).  The models become live
+once Trails can bind a node type to an existing class IRI.
+
 Namespaces
 ----------
 drift   https://w3id.org/word-drift/ontology#
@@ -16,20 +25,7 @@ time    http://www.w3.org/2006/time#
 """
 from __future__ import annotations
 
-import sys
-import os
-
-# Allow running from the project root without installing the package.
-# Point TRAILS_SRC at a local framework.trails checkout (python/src) if Trails
-# is not pip-installed; defaults to a sibling ../framework.trails checkout.
-_TRAILS_SRC = os.environ.get(
-    "TRAILS_SRC",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "framework.trails", "python", "src"),
-)
-if os.path.isdir(_TRAILS_SRC) and _TRAILS_SRC not in sys.path:
-    sys.path.insert(0, _TRAILS_SRC)
-
-from trails import node_type, shape, predicate, Model  # noqa: E402
+from trails import node_type, predicate, shape
 
 # ---------------------------------------------------------------------------
 # Namespace constants (used as prefix strings in predicate IRIs)
@@ -222,7 +218,7 @@ class DriftEventShape:
         "wikidata_same_as": str | None,
         "description": str | None,
     },
-    extends=[f"http://www.w3.org/ns/prov#Activity"],
+    extends=["http://www.w3.org/ns/prov#Activity"],
 )
 class TriggerEvent:
     """A real-world event linked to one or more drift events.
@@ -278,7 +274,7 @@ class TriggerEventShape:
         "evidence_types": list[str],
         "confidence": float | None,
     },
-    extends=[f"http://www.w3.org/ns/prov#Entity"],
+    extends=["http://www.w3.org/ns/prov#Entity"],
 )
 class CausalHypothesis:
     """An evidenced causal claim (ADR-0004).
