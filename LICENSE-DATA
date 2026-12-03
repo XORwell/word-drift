@@ -49,9 +49,11 @@ Third-party sources
 
 The files in data/ were produced by import scripts (tag v1.0, directory etl/)
 from the sources below. They hold derived, transformed triples: word lists,
-change scores, frequency values, short English glosses written for this
-dataset, and links back to the source entries. They do not hold the source
-texts themselves.
+change scores, frequency values, English glosses written for this dataset, and
+links back to the source entries. They hold no corpus texts and no usage
+examples. One file quotes its source: data/owid.ttl gives, for each entry, the
+German definition (Bedeutungsangabe) as it stands in the OWID article, next to
+the link to that article.
 
 The CC-BY-4.0 grant above covers what the author of WORD-DRIFT can license:
 the selection, modelling, glosses and annotations. It does not extend or
