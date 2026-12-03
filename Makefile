@@ -24,8 +24,8 @@ run:
 test:
 	$(PYTHON) -m pytest
 
-# SHACL conformance and lint of the Turtle sources, plus a list of
-# conflicting values.
+# SHACL conformance and lint of the Turtle sources; fails on a subject
+# that carries two values where one is expected.
 validate:
 	$(PYTHON) scripts/check-data.py
 

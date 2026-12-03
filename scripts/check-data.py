@@ -10,14 +10,13 @@ Three checks over ``ontology/``, ``examples/`` and ``data/`` together:
    ``xsd:gYear`` have four digits, no em-dashes, no two example files
    with the same name; in the graph: every causal hypothesis has a source
    and every trigger event a date.  A finding fails the run.
-3. Conflicts: properties the ontology declares functional (or that the
-   explorer shows as a single value) must not carry two different values
-   on one subject.  These usually mean two source entries were given the
-   same IRI.  They are listed as warnings; ``--strict`` makes them fail.
+3. Conflicts: properties the ontology declares functional, and labels
+   and glosses of which there is one per language, must not carry two
+   different values on one subject.  Two values usually mean that two
+   source entries were given the same IRI.  A conflict fails the run.
 
 Usage:
-    python scripts/check-data.py            # SHACL and lint must pass, conflicts listed
-    python scripts/check-data.py --strict   # conflicts fail the run too
+    python scripts/check-data.py
 """
 from __future__ import annotations
 
@@ -42,7 +41,9 @@ SINGLE_VALUED = (
     ("Sense", DRIFT + "connotation", None, "connotation"),
     ("TriggerEvent", RDFS_LABEL, "en", "English label"),
     ("TriggerEvent", DRIFT + "eventDate", None, "event date"),
-    ("TriggerEvent", DRIFT + "triggerCategory", None, "category"),
+    # drift:triggerCategory is not listed: the ontology does not declare it
+    # functional, and a few triggers carry two categories.  The explorer
+    # shows the first in sort order.
     ("DriftEvent", DRIFT + "driftYear", None, "drift year"),
     ("DriftEvent", DRIFT + "affectsWord", None, "affected word"),
     ("CausalHypothesis", DRIFT + "proposedTrigger", None, "proposed trigger"),
@@ -144,8 +145,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--strict", action="store_true", help="conflicts fail the run")
-    args = parser.parse_args()
+    parser.parse_args()
 
     data, shapes = load_graphs()
     print(f"loaded {len(data)} triples, {len(shapes)} shape triples")
@@ -171,13 +171,16 @@ def main() -> int:
 
     found = conflicts(data)
     if found:
-        print(f"conflicts: {len(found)} subject/property pair(s) with more than one value")
+        print(
+            f"conflicts: {len(found)} subject/property pair(s) with more than one value",
+            file=sys.stderr,
+        )
         for subject, description, values in found:
-            print(f"  {subject.rsplit('/', 1)[-1]}: {description} = {values}")
+            print(f"  {subject.rsplit('/', 1)[-1]}: {description} = {values}", file=sys.stderr)
     else:
         print("conflicts: none")
 
-    if violations or lint_findings or (args.strict and found):
+    if violations or lint_findings or found:
         return 1
     return 0
 
