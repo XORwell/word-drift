@@ -31,6 +31,8 @@ import math
 from collections import defaultdict
 from typing import Any
 
+from capabilities.competency import stable_rows
+
 _MIN_EVIDENCE = 0.5  # Minimum total attribution weight before a metric is reportable.
 
 
@@ -87,7 +89,7 @@ WHERE {{
   {year_filter}
 }}
 """
-    rows = kg.query(sparql, word_param=word)
+    rows = stable_rows(kg.query(sparql, word_param=word))
     if not rows:
         _maybe_log_injection(kg, word, source="attribution_rows")
     return rows
@@ -247,7 +249,7 @@ def _jsd(p: dict[str, float], q: dict[str, float]) -> float:
     a value in [0, 1] when both distributions are real (Shannon log base 2
     bounds JSD by 1).
     """
-    keys = set(p) | set(q)
+    keys = sorted(set(p) | set(q))
     m = {k: 0.5 * p.get(k, 0.0) + 0.5 * q.get(k, 0.0) for k in keys}
 
     def kl(a: dict[str, float], b: dict[str, float]) -> float:
@@ -477,7 +479,7 @@ WHERE {{
   OPTIONAL {{ ?ma drift:attributionWeight ?weight . }}
 }}
 """
-    rows = kg.query(sparql, word_param=word)
+    rows = stable_rows(kg.query(sparql, word_param=word))
 
     # Aggregate per (group, year): weighted-mean valence + mean loading.
     # Weight = attribution weight × framing loading (default 1 each).

@@ -1,8 +1,10 @@
 """The explorer documents: contract (site/DATA-CONTRACT.md) and determinism."""
 from __future__ import annotations
 
+import json
 import random
 
+import app
 import graph_builder
 
 CORE_KEYS = {
@@ -64,8 +66,8 @@ class _ShuffledKG:
         self._kg = kg
         self._random = random.Random(seed)
 
-    def query(self, sparql: str):
-        rows = list(self._kg.query(sparql))
+    def query(self, sparql: str, **params):
+        rows = list(self._kg.query(sparql, **params))
         self._random.shuffle(rows)
         return rows
 
@@ -77,6 +79,17 @@ def test_document_does_not_depend_on_row_order(kg, state):
         core, detail = graph_builder.split_document(doc)
         assert core == state.core
         assert detail == state.detail
+
+
+def test_distribution_document_does_not_depend_on_row_order(kg):
+    """The 3.0 document is published as a snapshot too, floats included."""
+    reference = app.build_graph_distribution(kg)
+    assert reference["words"], "the document should contain words"
+    assert reference["cemetery"], "the document should contain cemetery rows"
+    expected = json.dumps(reference)
+    for seed in (1, 2, 3):
+        doc = app.build_graph_distribution(_ShuffledKG(kg, seed))
+        assert json.dumps(doc) == expected
 
 
 def test_source_and_quality_derivation():

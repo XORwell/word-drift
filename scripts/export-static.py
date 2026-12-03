@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Write the explorer's data snapshot into site/, or check that it is current.
 
-The static deployment (GitHub Pages) serves ``site/graph-core.json`` and
-``site/graph-detail.json`` as plain files.  They are build products of the
+The static deployment (GitHub Pages) serves ``site/graph-core.json``,
+``site/graph-detail.json`` and ``site/graph-distribution.json`` as plain files.  They are build products of the
 Turtle sources, and nothing rebuilds them on deploy, so they have to be
-regenerated and committed whenever ``ontology/``, ``examples/``, ``data/``
-or ``graph_builder.py`` change.
+regenerated and committed whenever ``ontology/``, ``examples/``, ``data/``,
+``graph_builder.py`` or the distribution builder in ``app.py`` change.
 
 Usage:
     python scripts/export-static.py           # rewrite the snapshot

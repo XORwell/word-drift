@@ -155,7 +155,7 @@ TRAILS_ENV=development python app.py
 | GET | `/graph-core.json` | Light first-paint document for the explorer |
 | GET | `/graph-detail.json` | Per-word detail, keyed by word IRI |
 | GET | `/graph.json` | Both merged into one document |
-| GET | `/graph-distribution.json` | 3.0: per-word meaning distribution (senses, groups, regions, platforms, attributions, metrics), built once at start |
+| GET | `/graph-distribution.json` | 3.0: per-word meaning distribution (senses, groups, regions, platforms, attributions, metrics), built once at start; also part of the static snapshot |
 | GET | `/api/version` | Ontology version, release tag and the Trails version in use |
 | GET | `/api/health` | `{"status":"ok","triples":N,"words":N,"triggers":N,"drift_events":N,"sparql":true}` |
 | GET | `/api/words?language=de` | All words as light objects, optionally by language |
@@ -216,12 +216,12 @@ The endpoint rejects `SERVICE` (federation), updates, `CONSTRUCT` and `DESCRIBE`
 ```bash
 make validate         # SHACL conformance, lint, and no subject with two values where one is expected
 make test             # pytest (needs Trails)
-make export           # rebuild site/graph-core.json and site/graph-detail.json
+make export           # rebuild site/graph-core.json, graph-detail.json and graph-distribution.json
 make check-snapshot   # fail if that snapshot is out of date
 make downloads        # write the CSV and RDF files of the downloads page into site/downloads/
 ```
 
-GitHub Pages serves `site/` as plain files and nothing rebuilds the snapshot on deploy. After a change to `ontology/`, `examples/`, `data/` or `graph_builder.py`, run `make export` and commit the result. The test suite fails while the snapshot is stale.
+GitHub Pages serves `site/` as plain files and nothing rebuilds the snapshot on deploy. After a change to `ontology/`, `examples/`, `data/`, `graph_builder.py` or the distribution builder in `app.py`, run `make export` and commit the result. The test suite fails while the snapshot is stale.
 
 The files behind the downloads page (`site/downloads/`) are different: they are not committed. The Pages workflow and `scripts/deploy-selfhost.sh` build them from the Turtle sources on each deploy, which needs rdflib only.
 
@@ -248,7 +248,7 @@ The `drift:` vocabulary (in `ontology/`) covers:
 - **SPARQL limits work per process, not per query plan.** The store cannot interrupt a query, so the limits are enforced by stopping a worker process, see "Running it on a public host". The competency questions and the explorer documents do not go through the workers.
 - **The OWID import is coarser than the curated layer.** 339 of the 672 triggers come from the OWID import. Their labels were generated during the import ("1990s slang", "fashion trends"), they have no Wikidata link, and their date is the midpoint of the decade the dictionary assigns to the neologism (1995, 2004 or 2014), not the date of an event.
 - **The 3.0 data does not yet pass its own shapes.** `make validate` reports 783 SHACL results: the 701 attributions of the DWUG import link their dataset with `prov:wasDerivedFrom` but carry no `drift:hasEvidence`; 70 generated senses (DWUG clusters, Hacker News sketch) have no connotation; the six attributions of the Bundestag sketch point at a word and a sense that no file defines. The tests pin exactly this list (`KNOWN_3_0_GAPS` in `tests/test_data.py`), so a new violation fails them.
-- **The distribution document has no static snapshot.** `/graph-distribution.json` is built by the server. The static deployment of `site/` therefore shows the 2.x views only. The document is also not byte-stable between two builds, because its queries do not fix a row order.
+- **The Distribution tab covers 19 words.** `graph-distribution.json` holds the words that have a meaning attribution or a memetic event: 16 DWUG lemmas, "Querdenker", "based" and "woke". The Bundestag sketch is missing from it because its word has no written form (see the previous point).
 - **Triggers of the OWID import are shared by label.** The import built trigger IRIs from the generated label, so entries of different decades can point at one trigger. Such a trigger carries the earliest of those decades as its date. Seven of them carry two categories; the explorer and the download tables show the first in sort order.
 
 ---

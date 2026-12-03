@@ -149,12 +149,15 @@ def build_graph_distribution(kg: Any) -> dict:
         A Trails KG handle on the loaded kernel store.
     """
     from capabilities import metrics_multi_group as _m3
-    from capabilities.competency import cq15_semantic_cemetery
+    from capabilities.competency import cq15_semantic_cemetery, stable_rows
 
+    # Every result is put into a fixed order before it is read.  The lists
+    # below keep the first label they see and follow the row order, and the
+    # document is published as a snapshot that must not change between builds.
     # Discover all words that have any attribution OR any memetic event.
     # Memetic events (M8) attach drift:affectsWord; without this fork,
     # words like 'based' would carry an event but never surface here.
-    word_rows = kg.query("""
+    word_rows = stable_rows(kg.query("""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 SELECT DISTINCT ?wordIri ?writtenForm
 WHERE {
@@ -172,7 +175,7 @@ WHERE {
         drift:affectsWord ?wordIri .
   }
 }
-""")
+"""))
 
     doc: dict = {
         "words": {},
@@ -193,7 +196,7 @@ WHERE {
             continue
 
         # Pull all attributions for this word. Region/platform are OPTIONAL.
-        attr_rows = kg.query(f"""
+        attr_rows = stable_rows(kg.query(f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
@@ -243,7 +246,7 @@ WHERE {{
     }}
   }}
 }}
-""")
+"""))
 
         senses_by_id: dict = {}
         groups_by_id: dict = {}
@@ -299,7 +302,7 @@ WHERE {{
             })
 
         # Memetic events for this word (M8).
-        memetic_rows = kg.query(f"""
+        memetic_rows = stable_rows(kg.query(f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 
@@ -323,7 +326,7 @@ WHERE {{
   OPTIONAL {{ ?ev drift:sourceArtefact ?artefact . }}
   OPTIONAL {{ ?ev drift:amplificationSignal ?signal . }}
 }}
-""")
+"""))
         memetic_events = []
         seen_events: set = set()
         for mr in memetic_rows:
@@ -346,7 +349,7 @@ WHERE {{
                 "sourceArtefact": mr.get("artefact") or None,
                 "amplificationSignal": mr.get("signal") or None,
             })
-        memetic_events.sort(key=lambda e: (e["year"] is None, e["year"]))
+        memetic_events.sort(key=lambda e: (e["year"] is None, e["year"] or 0, e["id"]))
 
         doc["words"][word_iri] = {
             "id": word_iri,
@@ -455,6 +458,11 @@ def explorer_documents() -> dict[str, bytes]:
     return {
         "graph-core.json": bodies["core"].raw,
         "graph-detail.json": bodies["detail"].raw,
+        # Built here, not taken from the cache: a start-up failure leaves an
+        # empty document in the cache, and that must not become the snapshot.
+        "graph-distribution.json": _Body.of(
+            build_graph_distribution(_kg("export"))
+        ).raw,
     }
 
 

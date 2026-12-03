@@ -18,6 +18,24 @@ MAX_LIMIT = 500
 YEAR_MIN, YEAR_MAX = 1000, 2200
 
 
+def stable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return *rows* in an order that does not depend on the store.
+
+    SPARQL promises no row order beyond ``ORDER BY``, and the store returns
+    the same rows in a different order from one process to the next.  Code
+    that keeps the first row it sees for a key, or adds up floats row by
+    row, then gives a different answer per start.  Sorting by the bound
+    variables and their values removes that.
+    """
+    return sorted(
+        rows,
+        key=lambda row: sorted(
+            (name, "" if value is None else str(value))
+            for name, value in row.items()
+        ),
+    )
+
+
 def _bounded_int(value: Any, *, name: str, low: int, high: int) -> int:
     """Coerce *value* to an int within ``[low, high]`` or raise ValueError."""
     if isinstance(value, bool):
@@ -702,7 +720,7 @@ WHERE {
   OPTIONAL { ?ma drift:attributionWeight ?weight . }
 }
 """
-    rows = kg.query(sparql)
+    rows = stable_rows(kg.query(sparql))
 
     # Aggregate per word -> {sense -> earliest_year, year -> total_weight, ...}
     from collections import defaultdict
@@ -761,5 +779,5 @@ WHERE {
                 "totalAttributions": int(sum(rec["year_total"].values())),
             })
 
-    out.sort(key=lambda r: r["primaryShare"])
+    out.sort(key=lambda r: (r["primaryShare"], r["wordIri"]))
     return out
