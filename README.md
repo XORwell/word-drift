@@ -214,7 +214,7 @@ The endpoint rejects `SERVICE` (federation), updates, `CONSTRUCT` and `DESCRIBE`
 ## Working on the data
 
 ```bash
-make validate         # SHACL conformance and lint of all sources, plus a list of conflicting values
+make validate         # SHACL conformance, lint, and no subject with two values where one is expected
 make test             # pytest (needs Trails)
 make export           # rebuild site/graph-core.json and site/graph-detail.json
 make check-snapshot   # fail if that snapshot is out of date
@@ -249,7 +249,7 @@ The `drift:` vocabulary (in `ontology/`) covers:
 - **The OWID import is coarser than the curated layer.** 339 of the 672 triggers come from the OWID import. Their labels were generated during the import ("1990s slang", "fashion trends"), they have no Wikidata link, and their date is the midpoint of the decade the dictionary assigns to the neologism (1995, 2004 or 2014), not the date of an event.
 - **The 3.0 data does not yet pass its own shapes.** `make validate` reports 783 SHACL results: the 701 attributions of the DWUG import link their dataset with `prov:wasDerivedFrom` but carry no `drift:hasEvidence`; 70 generated senses (DWUG clusters, Hacker News sketch) have no connotation; the six attributions of the Bundestag sketch point at a word and a sense that no file defines. The tests pin exactly this list (`KNOWN_3_0_GAPS` in `tests/test_data.py`), so a new violation fails them.
 - **The distribution document has no static snapshot.** `/graph-distribution.json` is built by the server. The static deployment of `site/` therefore shows the 2.x views only. The document is also not byte-stable between two builds, because its queries do not fix a row order.
-- **Conflicting values in the OWID import.** The import built IRIs from the lemma and from the generated trigger label. Two dictionary entries for one word, or two entries with the same trigger label, therefore became one node. `make validate` lists the 39 resulting cases of two values where one is expected. The explorer and the download tables show the first value in sort order.
+- **Triggers of the OWID import are shared by label.** The import built trigger IRIs from the generated label, so entries of different decades can point at one trigger. Such a trigger carries the earliest of those decades as its date. Seven of them carry two categories; the explorer and the download tables show the first in sort order.
 
 ---
 

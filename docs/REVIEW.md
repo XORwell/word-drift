@@ -81,7 +81,7 @@ under `queries/competency/`.
 ## 4. Check the quality gates
 
 ```sh
-make validate         # SHACL over shapes/*.ttl, data lint, list of conflicting values
+make validate         # SHACL over shapes/*.ttl, data lint, no conflicting values
 make test             # pytest: API, competency questions, data, limits
 make check-snapshot   # the explorer data on the site matches the sources
 make downloads        # rebuild claims-ledger.csv, the CSV tables and the RDF dumps
@@ -96,8 +96,9 @@ What the gates enforce:
   convention.
 - **Lint** (`scripts/check-data.py`): four-digit years, a source on every
   hypothesis, a date on every trigger, no two example files with the same name.
-- **Conflicts**: the same script lists subjects that carry two values where one
-  is expected. These are reported, not failed, see section 6.
+- **Conflicts**: the same script fails on a subject that carries two values
+  where one is expected (two written forms, two event dates). This catches
+  source entries that were given the same IRI.
 
 The Wikidata link audit of version 1 (`scripts/audit-trigger-qids.py`) is not
 part of the current build. It is available at tag `v1.0`.
@@ -136,8 +137,8 @@ biases and limitations") states these in full. The short version:
   OWID neologism dictionary. Their labels were generated during the import, they
   carry no Wikidata link, and their date is the midpoint of the decade the
   dictionary assigns to the word (1995, 2004 or 2014), not the date of an event.
-  The import also merged a few entries that share a lemma or a trigger label;
-  `make validate` lists these conflicts.
+  Entries of different decades can share one trigger; it then carries the
+  earliest of those decades.
 - **Coarse old dates.** Very old senses use zero-padded `gYear` approximations
   and are coarse by design.
 

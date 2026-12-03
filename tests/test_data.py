@@ -71,6 +71,23 @@ def test_dataset_passes_the_lint_checks(check, graphs):
     assert not findings, f"{len(findings)} lint findings, e.g. {findings[:3]}"
 
 
+def test_no_subject_carries_two_values_where_one_is_expected(check, graphs):
+    found = check.conflicts(graphs[0])
+    assert not found, f"{len(found)} conflicting values, e.g. {found[:3]}"
+
+
+def test_conflict_check_reports_two_values(check):
+    import rdflib
+
+    drift = rdflib.Namespace(check.DRIFT)
+    word = rdflib.URIRef("urn:test:word")
+    merged = rdflib.Graph()
+    merged.add((word, rdflib.RDF.type, drift.Word))
+    merged.add((word, drift.writtenForm, rdflib.Literal("Aldi-[...]", lang="de")))
+    merged.add((word, drift.writtenForm, rdflib.Literal("[...]-Aldi", lang="de")))
+    assert check.conflicts(merged) == [("urn:test:word", "written form", ["Aldi-[...]", "[...]-Aldi"])]
+
+
 def test_lint_reports_what_it_is_meant_to_catch(check, graphs, tmp_path, monkeypatch):
     import rdflib
 
