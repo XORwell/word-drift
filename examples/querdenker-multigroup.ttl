@@ -11,10 +11,10 @@
 @prefix wd:      <http://www.wikidata.org/entity/> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M2: Querdenker multi-group distribution (W12)
+# WORD-DRIFT 3.0, M2: Querdenker multi-group distribution (W12)
 # CORPUS-DERIVED weights replace the curated original. The
 # previous illustrator-tuned numbers are kept verbatim at
-# examples/querdenker-multigroup-curated.ttl for reproducibility.
+# docs/archive/querdenker-multigroup-curated.ttl for reproducibility.
 #
 # Derivation
 # ----------
@@ -27,7 +27,7 @@
 #   * Dynamik is a polysemous DE noun whose clusters split into
 #     an earlier dominant sense (c=1, grouping=1, mean agreement
 #     0.8339) and a later transitional/emerging cluster (c=2,
-#     grouping=2, mean 0.9571 — annotators agree the new sense is
+#     grouping=2, mean 0.9571: annotators agree the new sense is
 #     uncontested), with cluster c=0 acting as the residual
 #     literal sense (g=1 mean 0.4976; g=2 mean 0.6700).
 #   * Mapping table (DWUG-Dynamik → Querdenker):
@@ -59,7 +59,7 @@ wdr:group-de-mainstream-press a drift:Group ;
 wdr:group-de-leftist-press a drift:Group ;
     rdfs:label "Leftist press (DE)"@en , "Linke Presse (DE)"@de ;
     drift:groupKind drift:MediaEcosystem ;
-    skos:note "taz, ND, Jungle World — distinct editorial framings from mainstream press."@en .
+    skos:note "taz, ND, Jungle World: distinct editorial framings from mainstream press."@en .
 
 wdr:group-de-creativity-community a drift:Group ;
     rdfs:label "Creativity / innovation community (DE)"@en ;

@@ -81,7 +81,7 @@ The waves are NOT strictly ordered. **W14 (SEMANTiCS paper) is URGENT** (deadlin
 
 **Load-bearing artefact:** ≥ 50 words attested across ≥ 3 groups each, with weights derived from at least 2 of the 4 priority sources.
 
-**Shipped:** 2026-05-29. DWUG DE/EN end-to-end (16 words, 701 MeaningAttributions, one per (lemma, cluster, annotator, grouping) cell); Wikipedia revisions sketch on `Querdenken-Bewegung` (4 editor cohorts, 6 cells, no PII); Bundestag XML protocols sketch on `Brandmauer` (6 Fraktionen, 38 mentions); Hacker News Algolia sketch on `based` (5 year cells, heuristic sense classifier). Cemetery threshold default = 0.05. M2 Querdenker fixture rewritten with DWUG-Dynamik-derived weights; original preserved at `examples/querdenker-multigroup-curated.ttl`.
+**Shipped:** 2026-05-29. DWUG DE/EN end-to-end (16 words, 701 MeaningAttributions, one per (lemma, cluster, annotator, grouping) cell); Wikipedia revisions sketch on `Querdenken-Bewegung` (4 editor cohorts, 6 cells, no PII); Bundestag XML protocols sketch on `Brandmauer` (6 Fraktionen, 38 mentions); Hacker News Algolia sketch on `based` (5 year cells, heuristic sense classifier). Cemetery threshold default = 0.05. M2 Querdenker fixture rewritten with DWUG-Dynamik-derived weights; original preserved at `docs/archive/querdenker-multigroup-curated.ttl`.
 
 **Done when:**
 - [x] DWUG DE/EN ingest into `etl/dwug_ingest.py` → `MeaningAttribution` records (`data/dwug-de.ttl`, `data/dwug-en.ttl`)
@@ -89,7 +89,7 @@ The waves are NOT strictly ordered. **W14 (SEMANTiCS paper) is URGENT** (deadlin
 - [x] Bundestag plenary protocols (DBT XML) → `MeaningAttribution` per Fraktion (`etl/bundestag_ingest.py`, `data/bundestag-sample.ttl`) — the worked sample uses `Brandmauer` (a 2025 contested term); Querdenker has zero matches in current WP20 protocols
 - [x] Hacker News slice for EN via Algolia API (`etl/hn_ingest.py`, `data/hn-sample.ttl`); Reddit Pushshift skipped (archive offline; HN is the more accessible English-language sketch)
 - [x] Cemetery threshold lowered from 30% to 5% — the production target (default in `cq15_semantic_cemetery`)
-- [x] M2 `examples/querdenker-multigroup.ttl` weights replaced with corpus-derived ones; original kept as `examples/querdenker-multigroup-curated.ttl` for reproducibility
+- [x] M2 `examples/querdenker-multigroup.ttl` weights replaced with corpus-derived ones; original kept as `docs/archive/querdenker-multigroup-curated.ttl` for reproducibility
 
 **Out of scope:** Cross-lingual alignment (Wave 13 territory); X/Twitter ingest (API closed).
 

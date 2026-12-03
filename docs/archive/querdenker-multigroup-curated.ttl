@@ -11,7 +11,7 @@
 @prefix wd:      <http://www.wikidata.org/entity/> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M2: Querdenker multi-group distribution
+# WORD-DRIFT 3.0, M2: Querdenker multi-group distribution
 # Composes with examples/querdenker.ttl. Adds five Groups and a
 # distribution of MeaningAttribution records across them and
 # across time. The 2.x DriftEvent (wdr:drift-querdenker-2020)
@@ -46,7 +46,7 @@ wdr:group-de-mainstream-press a drift:Group ;
 wdr:group-de-leftist-press a drift:Group ;
     rdfs:label "Leftist press (DE)"@en , "Linke Presse (DE)"@de ;
     drift:groupKind drift:MediaEcosystem ;
-    skos:note "taz, ND, Jungle World — distinct editorial framings from mainstream press."@en .
+    skos:note "taz, ND, Jungle World: distinct editorial framings from mainstream press."@en .
 
 wdr:group-de-creativity-community a drift:Group ;
     rdfs:label "Creativity / innovation community (DE)"@en ;

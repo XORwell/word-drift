@@ -169,7 +169,7 @@ def emit_ttl(
     """
     lines = [_PRELUDE]
     lines.append(
-        f"# Hacker News sketch — word = {word}.\n"
+        f"# Hacker News sketch: word = {word}.\n"
         "# Sense classification is heuristic (see etl/hn_ingest.py). Only\n"
         "# aggregated counts are stored; no user handles, story IDs, or\n"
         "# comment text.\n"
@@ -178,7 +178,7 @@ def emit_ttl(
     src_iri = f"wdr:src-hn-{word}-search"
     lines.append(
         f"{src_iri} a drift:Source ;\n"
-        f"    rdfs:label \"Hacker News full-text search via Algolia — {word}\"@en ;\n"
+        f"    rdfs:label \"Hacker News full-text search via Algolia: {word}\"@en ;\n"
         f"    drift:sourceURL \"https://hn.algolia.com/api/v1/search?query={urllib.parse.quote(word)}\"^^xsd:anyURI ;\n"
         f"    skos:note \"Aggregated counts only; no user handles or text spans stored.\"@en .\n"
     )

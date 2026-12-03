@@ -10,7 +10,7 @@
 @prefix wd:      <http://www.wikidata.org/entity/> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M5: "woke" multi-region distribution
+# WORD-DRIFT 3.0, M5: "woke" multi-region distribution
 # Reuses examples/woke.ttl (3 senses: aware / progressive / pejorative).
 # Adds 3 Regions (US, UK, DE) and Groups inside each, with
 # MeaningAttribution records that carry drift:inRegion.
@@ -18,7 +18,7 @@
 # Picture: the pejorative reversal is overwhelming in US mainstream
 # discourse by 2023, partial in UK press, and largely absent from
 # German-language press (where "woke" is still treated as a borrowed
-# English label for progressive activism — closer to the 2014
+# English label for progressive activism, closer to the 2014
 # progressive sense).
 #
 # Coordinates: a defensible national centroid each, NOT the capital

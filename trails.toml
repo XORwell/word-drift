@@ -3,9 +3,14 @@ name = "word-drift"
 version = "0.1.0"
 env = "development"
 
+# The dataset is read-only and is rebuilt from the Turtle sources at every
+# start (about 5 s), so the store stays in memory. Do not switch to
+# mode = "rocksdb" without also changing loader.py: it skips loading when the
+# store already holds triples, so a persisted store would never pick up
+# changed sources.
 [graph]
 backend = "oxigraph"
-path = "./wd-store"
+mode = "memory"
 
 [llm]
 provider = "mock"
@@ -13,9 +18,14 @@ provider = "mock"
 [http]
 port = 8080
 
+# Trails adapter endpoint groups. The explorer in site/ owns "/", and the
+# debug endpoints expose internals, so both stay off.
 [http.endpoints]
-landing = true
+landing = false
 invoke = true
 health = true
 caps = true
-debug = true
+docs = false
+guides = false
+metrics = true
+debug = false

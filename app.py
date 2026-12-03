@@ -1,42 +1,140 @@
 #!/usr/bin/env python3
-"""Word-Drift on Trails — main application.
+"""word-drift on Trails: the HTTP application.
 
-Equivalent of the original word-drift's 'python -m http.server' but:
-- Backed by a live Oxigraph SPARQL store (not rdflib in-memory)
-- Serves graph-core.json and graph-detail.json from live SPARQL queries
-- Adds provenance, SHACL validation, and policy via Trails
-- Exposes the 12 competency questions as a REST API
-- Fully containerisable with docker-compose
+At startup the Turtle sources are loaded into the Trails kernel store
+(in memory), the explorer documents are built once from SPARQL queries,
+and everything is then served read-only:
+
+- ``GET /graph-core.json`` / ``/graph-detail.json`` / ``/graph.json``
+- ``GET /graph-distribution.json`` (per-word meaning distribution, 3.0)
+- ``GET /api/health``, ``/api/version``, ``/api/words``, ``/api/word/{lemma}``
+- ``GET /api/cq/01`` … ``/api/cq/15`` (the competency questions)
+- ``GET /api/metrics/…`` (multi-group metrics, 3.0)
+- ``GET|POST /api/sparql`` (guarded, see ``guards.py``)
+- the static explorer in ``site/`` at ``/``
+
+The same operations are registered as Trails capabilities, so they are
+also reachable through the Trails adapter (``/invoke``, ``/mcp``).
+
+Environment
+-----------
+``HOST`` (default ``127.0.0.1``), ``PORT`` (default ``8080``)
+    Listen address when started with ``python app.py``.
+``WD_SPARQL`` (default ``on``)
+    Set to ``off`` to disable caller-supplied SPARQL.
+``WD_SPARQL_MAX_ROWS`` (5000), ``WD_SPARQL_CONCURRENCY`` (2)
+    Bounds for caller-supplied SPARQL.
+``WD_RATE_LIMIT`` (60), ``WD_RATE_LIMIT_WINDOW_S`` (60)
+    Requests per client per window on ``/api/*``; ``0`` disables.
+    Enforced in ``security_middleware.py`` together with the security
+    headers.
+``WD_DEV_ADMIN_TOKEN``
+    Enables ``/graph-distribution.json?refresh=1&token=…``.
+``WD_VERSION_EXPOSE_COMMIT``
+    Set to ``1`` to include the git commit in ``/api/version``.
+``WD_SPARQL_TRACE``
+    Query trace log, see ``sparql_trace.py``.
+``TRAILS_HTTP_TOKEN``
+    When set, the Trails adapter endpoints (``/invoke``, ``/mcp``,
+    ``/graphql`` …) require ``Authorization: Bearer <token>``.  The
+    word-drift endpoints listed above stay public: the data is public.
+``TRAILS_ADMIN_TOKEN``
+    The Trails operator panel at ``/admin`` answers 404 unless this or
+    ``TRAILS_HTTP_TOKEN`` is set; with a token, Trails enforces it.
 """
 from __future__ import annotations
-import copy
+
+import gzip
+import hashlib
+import hmac
 import json
 import logging
 import os
+import subprocess
+import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from models import (
-    Word, TriggerEvent, DriftEvent, Sense, CausalHypothesis,
-    Group, Community, MeaningAttribution,
-)
+from fastapi import HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
+from trails.sdk import Context, HTTPAdapter, MCPServer, capability
 
-logger = logging.getLogger("word_drift_trails")
+import guards
+import security_middleware
+import sparql_worker
+from loader import kg_handle
+from capabilities import competency as _cq
+from capabilities import metrics_multi_group as _m3
+
+logger = logging.getLogger("word_drift")
+
+SITE_DIR = Path(__file__).resolve().parent / "site"
+
 
 # ---------------------------------------------------------------------------
-# Bootstrap: load data once at import time (cached in module-level globals)
+# Bootstrap: load the data and build the explorer documents once per process
 # ---------------------------------------------------------------------------
-# TTL data is loaded into the Trails kernel store (singleton); the cached
-# graph documents are built from a bootstrap Context backed by that store.
-
-_graph_core: dict | None = None
-_graph_detail: dict | None = None
-_graph_distribution: dict | None = None
-_load_time_s: float = 0.0
 
 
-def _build_graph_distribution(ctx) -> dict:
+@dataclass(frozen=True)
+class _Body:
+    """A JSON document serialised once, with a gzip variant and an ETag."""
+
+    raw: bytes
+    gz: bytes
+    etag: str
+
+    @classmethod
+    def of(cls, document: Any) -> "_Body":
+        raw = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
+        return cls(
+            raw=raw,
+            gz=gzip.compress(raw, compresslevel=6, mtime=0),
+            etag='"' + hashlib.sha256(raw).hexdigest()[:20] + '"',
+        )
+
+
+@dataclass(frozen=True)
+class _State:
+    core: dict
+    detail: dict
+    full: dict
+    bodies: dict[str, _Body]
+    words_by_form: dict[str, list[dict]]
+    triples: int
+    drift_events: int
+    load_time_s: float
+
+
+_state: _State | None = None
+_state_lock = threading.Lock()
+
+# The meaning-distribution document (3.0).  Kept outside the frozen state
+# because an operator can rebuild it at run time (``?refresh=1``).
+_DISTRIBUTION_META = {"version": "3.0-M8"}
+_distribution: _Body | None = None
+_distribution_lock = threading.Lock()
+
+
+def _kg(trace: str = "") -> Any:
+    """Return a Trails KG handle on the shared kernel store."""
+    return kg_handle(trace)
+
+
+def merge_full(core: dict, detail: dict) -> dict:
+    """Return the ``graph.json`` document: core with per-word detail merged in."""
+    full = dict(core)
+    full["words"] = [{**word, **detail.get(word["id"], {})} for word in core["words"]]
+    return full
+
+
+def build_graph_distribution(kg: Any) -> dict:
     """Build the per-word meaning-distribution document.
 
     W5 (W9): cached at bootstrap so the endpoint never re-runs ~50 SPARQL
@@ -47,8 +145,8 @@ def _build_graph_distribution(ctx) -> dict:
 
     Parameters
     ----------
-    ctx : Context
-        A Trails context backed by the loaded kernel store.
+    kg
+        A Trails KG handle on the loaded kernel store.
     """
     from capabilities import metrics_multi_group as _m3
     from capabilities.competency import cq15_semantic_cemetery
@@ -56,7 +154,7 @@ def _build_graph_distribution(ctx) -> dict:
     # Discover all words that have any attribution OR any memetic event.
     # Memetic events (M8) attach drift:affectsWord; without this fork,
     # words like 'based' would carry an event but never surface here.
-    word_rows = ctx.kg.query("""
+    word_rows = kg.query("""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 SELECT DISTINCT ?wordIri ?writtenForm
 WHERE {
@@ -78,8 +176,8 @@ WHERE {
 
     doc: dict = {
         "words": {},
-        "meta": {"version": "3.0-M8"},
-        "cemetery": cq15_semantic_cemetery(ctx.kg, threshold=0.30),
+        "meta": dict(_DISTRIBUTION_META),
+        "cemetery": cq15_semantic_cemetery(kg, threshold=0.30),
     }
 
     def _maybe_float(v: Any) -> float | None:
@@ -95,7 +193,7 @@ WHERE {
             continue
 
         # Pull all attributions for this word. Region/platform are OPTIONAL.
-        attr_rows = ctx.kg.query(f"""
+        attr_rows = kg.query(f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
@@ -201,7 +299,7 @@ WHERE {{
             })
 
         # Memetic events for this word (M8).
-        memetic_rows = ctx.kg.query(f"""
+        memetic_rows = kg.query(f"""
 PREFIX drift: <https://w3id.org/word-drift/ontology#>
 PREFIX rdfs:  <http://www.w3.org/2000/01/rdf-schema#>
 
@@ -258,202 +356,261 @@ WHERE {{
             "regions": list(regions_by_id.values()),
             "platforms": list(platforms_by_id.values()),
             "attributions": attributions,
-            "metrics": _m3.metric_timeline(ctx.kg, word=written),
-            "emotional_drift": _m3.emotional_drift(ctx.kg, word=written),
+            "metrics": _m3.metric_timeline(kg, word=written),
+            "emotional_drift": _m3.emotional_drift(kg, word=written),
             "memetic_events": memetic_events,
         }
 
     return doc
 
 
-def _bootstrap():
-    global _graph_core, _graph_detail, _graph_distribution, _load_time_s
-    if _graph_core is not None:
-        return
-    t0 = time.monotonic()
+def rebuild_distribution() -> _Body:
+    """Build the meaning-distribution document and cache its serialised form."""
+    global _distribution
+    with _distribution_lock:
+        _distribution = _Body.of(build_graph_distribution(_kg("distribution")))
+        return _distribution
 
-    # Trails framework compatibility check (see trails_compat.py). In a
-    # production environment a mismatched Trails version is a fail-fast;
-    # in dev it logs a noisy WARNING and continues so sibling-checkout
-    # experiments don't grind to a halt.
-    try:
-        from trails_compat import enforce as _enforce_trails_compat
-        _enforce_trails_compat()
-    except RuntimeError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("trails_compat check skipped: %s", exc)
 
-    # SPARQL trace (env-gated by WD_SPARQL_TRACE). Installed before any
-    # query fires so the very first query lands in the log too. No-op if
-    # the env var is unset.
+def _prepare_runtime() -> None:
+    """Checks and hooks that must be in place before the first query runs."""
+    # A Trails version outside the declared range stops a production start;
+    # in development it is logged and the start continues (trails_compat.py).
+    from trails_compat import enforce
+
+    enforce()
+
+    # Query trace, switched on by WD_SPARQL_TRACE; a no-op otherwise.  A
+    # trace that cannot be installed must not keep the server from starting.
     try:
-        from sparql_trace import install as _install_sparql_trace
-        _install_sparql_trace()
+        from sparql_trace import install
+
+        install()
     except Exception as exc:  # noqa: BLE001
         logger.warning("sparql_trace install skipped: %s", exc)
 
-    from loader import load_all_ttl
-    from graph_builder import build_graph_document, split_document
-    from trails.sdk import Context, kernel_store
 
-    # Load all TTL data into the Trails kernel store
-    load_all_ttl()
+def _bootstrap() -> _State:
+    """Load the sources and build the cached documents (idempotent)."""
+    global _state
+    if _state is not None:
+        return _state
+    with _state_lock:
+        if _state is not None:
+            return _state
+        from graph_builder import build_graph_document, split_document
+        from loader import load_all_ttl, triple_count
 
-    # Create a bootstrap context to query the loaded data
-    _boot_ctx = Context(
-        trace_id="bootstrap",
-        principal="system:bootstrap",
-        store=kernel_store(),
-    )
+        t0 = time.monotonic()
+        _prepare_runtime()
+        load_all_ttl()
+        core, detail = split_document(build_graph_document(_kg("bootstrap")))
+        full = merge_full(core, detail)
 
-    doc = build_graph_document(_boot_ctx.kg)   # use ctx.kg, not _store
-    _graph_core, _graph_detail = split_document(doc)
+        words_by_form: dict[str, list[dict]] = {}
+        for word in full["words"]:
+            words_by_form.setdefault(word["writtenForm"].casefold(), []).append(word)
 
-    # W5 (W9): build the meaning-distribution document ONCE at startup so
-    # the /graph-distribution.json endpoint serves from cache instead of
-    # rerunning ~50 SPARQL queries per request. Admin-gated ?refresh=1
-    # rebuilds at runtime (see serve_graph_distribution route).
+        # Built once here so the endpoint never runs its queries per request.
+        # The explorer works without it, so a failure is logged, not fatal.
+        try:
+            rebuild_distribution()
+        except Exception as exc:  # noqa: BLE001
+            global _distribution
+            logger.warning("graph-distribution bootstrap failed: %s", exc)
+            _distribution = _Body.of(
+                {"words": {}, "meta": dict(_DISTRIBUTION_META), "cemetery": []}
+            )
+
+        _state = _State(
+            core=core,
+            detail=detail,
+            full=full,
+            bodies={
+                "core": _Body.of(core),
+                "detail": _Body.of(detail),
+                "full": _Body.of(full),
+            },
+            words_by_form=words_by_form,
+            triples=triple_count(),
+            drift_events=core["meta"]["driftEvents"],
+            load_time_s=round(time.monotonic() - t0, 2),
+        )
+        logger.info(
+            "bootstrap complete in %.1fs (%d triples, %d words)",
+            _state.load_time_s,
+            _state.triples,
+            len(core["words"]),
+        )
+        return _state
+
+
+def explorer_documents() -> dict[str, bytes]:
+    """The static explorer files, as served: ``{file name: JSON bytes}``.
+
+    ``scripts/export-static.py`` writes these into ``site/`` so the static
+    deployment (GitHub Pages) shows the same data as the live server.
+    """
+    bodies = _bootstrap().bodies
+    return {
+        "graph-core.json": bodies["core"].raw,
+        "graph-detail.json": bodies["detail"].raw,
+    }
+
+
+def health_payload() -> dict:
+    """Counts describing the loaded dataset.  No query runs per call."""
+    state = _bootstrap()
+    return {
+        "status": "ok",
+        "triples": state.triples,
+        "words": len(state.core["words"]),
+        "triggers": len(state.core["triggers"]),
+        "drift_events": state.drift_events,
+        "load_time_s": state.load_time_s,
+        "sparql": guards.sparql_enabled(),
+    }
+
+
+def _git(*args: str) -> str:
+    """Output of a git command in the source tree, or "" (no git, no checkout)."""
     try:
-        _graph_distribution = _build_graph_distribution(_boot_ctx)
+        return subprocess.check_output(
+            ["git", *args],
+            cwd=Path(__file__).resolve().parent,
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def version_payload() -> dict:
+    """Version strings for the site footers and citation blocks.
+
+    The ontology version comes from ``owl:versionInfo`` in the loaded data,
+    the release tag from git when the server runs from a checkout.
+    """
+    _bootstrap()
+    ontology_version = ""
+    try:
+        rows = _kg("version").query(
+            "SELECT ?v WHERE { "
+            "<https://w3id.org/word-drift/ontology#> "
+            "<http://www.w3.org/2002/07/owl#versionInfo> ?v }"
+        )
+        for row in rows:
+            if row.get("v"):
+                ontology_version = str(row["v"])
+                break
+    except Exception as exc:  # noqa: BLE001 - the version is informational
+        logger.warning("ontology version not readable: %s", exc)
+
+    release_tag = _git("describe", "--tags", "--abbrev=0", "--always")
+    try:
+        from trails_compat import check_trails
+
+        trails_compat = check_trails().as_dict()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("graph-distribution bootstrap failed: %s", exc)
-        _graph_distribution = {"words": {}, "meta": {"version": "3.0-M8"}, "cemetery": []}
+        trails_compat = {
+            "required": "",
+            "installed": "<unknown>",
+            "satisfied": False,
+            "note": str(exc)[:200],
+        }
 
-    _load_time_s = time.monotonic() - t0
-    logger.info("bootstrap complete in %.1fs", _load_time_s)
+    payload = {
+        "ontology": ontology_version,
+        "release": release_tag,
+        "schemaLabel": "Schema v" + ontology_version if ontology_version else "Schema",
+        "releaseLabel": release_tag or "unreleased",
+        "citationVersion": release_tag
+        or ("ontology " + ontology_version if ontology_version else "untagged"),
+        "trails": trails_compat,
+    }
+    # The commit hash tells a visitor exactly which build runs; opt in.
+    if os.environ.get("WD_VERSION_EXPOSE_COMMIT", "").strip().lower() in {"1", "true", "yes", "on"}:
+        payload["commit"] = _git("rev-parse", "--short", "HEAD")
+    return payload
+
+
+def list_words(language: str | None = None) -> list[dict]:
+    """Light word objects, optionally restricted to one language tag."""
+    words = _bootstrap().core["words"]
+    if language is None:
+        return words
+    wanted = language.casefold()
+    return [w for w in words if (w["language"] or "").casefold() == wanted]
+
+
+def find_word(lemma: str) -> list[dict]:
+    """Full word objects whose written form equals *lemma*, ignoring case.
+
+    A list, because the same form can exist in more than one language.
+    """
+    return _bootstrap().words_by_form.get(lemma.casefold(), [])
 
 
 # ---------------------------------------------------------------------------
-# Trails app
+# Trails capabilities
 # ---------------------------------------------------------------------------
-from trails.sdk import capability, Context
-
-# NOTE: App(__name__) is not instantiated here because create_app() builds
-# the real FastAPI/MCP application.  The bare `app = App(__name__)` was
-# previously used only as a fallback runner; create_app() replaces it.
 
 
 @capability("graph_core")
 def graph_core(ctx: Context) -> dict:
     """Return graph-core.json — the lightweight first-paint document."""
-    _bootstrap()
-    return _graph_core
+    return _bootstrap().core
 
 
 @capability("graph_detail")
 def graph_detail(ctx: Context) -> dict:
     """Return graph-detail.json — heavy per-word fields."""
-    _bootstrap()
-    return _graph_detail
+    return _bootstrap().detail
 
 
 @capability("graph_full")
 def graph_full(ctx: Context) -> dict:
     """Return the full graph.json document."""
-    _bootstrap()
-    full = copy.deepcopy(_graph_core)
-    for word in full.get("words", []):
-        detail = _graph_detail.get(word["id"], {})
-        word.update(detail)
-    return full
+    return _bootstrap().full
 
 
 @capability("health")
 def health(ctx: Context) -> dict:
     """Return application health status."""
-    _bootstrap()
-    # Use ORM to count entities — this proves Trails ORM is live
-    try:
-        word_count = len(Word.where(ctx).fetch())
-    except Exception:
-        word_count = len((_graph_core or {}).get("words", []))
-    try:
-        trigger_count = len(TriggerEvent.where(ctx).fetch())
-    except Exception:
-        trigger_count = len((_graph_core or {}).get("triggers", []))
-    try:
-        drift_count = len(DriftEvent.where(ctx).fetch())
-    except Exception:
-        drift_count = 0
-
-    triple_count = 0
-    try:
-        rows = ctx.kg.query("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }")
-        if rows:
-            triple_count = int(rows[0].get("n", 0))
-    except Exception:
-        pass
-
-    return {
-        "status": "ok",
-        "triples": triple_count,
-        "words": word_count,
-        "triggers": trigger_count,
-        "drift_events": drift_count,
-        "load_time_s": round(_load_time_s, 2),
-    }
+    return health_payload()
 
 
 @capability("sparql_query")
-def sparql_query(ctx: Context, query: str) -> list[dict]:
-    """Execute a SPARQL SELECT query against the word-drift store."""
+def sparql_query(ctx: Context, query: str) -> list[dict] | dict:
+    """Run a read-only SPARQL SELECT or ASK query against the word-drift store.
+
+    Common prefixes (drift:, rdfs:, skos: …) are predeclared.  SERVICE and
+    updates are rejected; results are capped at WD_SPARQL_MAX_ROWS rows.
+    The query runs in a worker process with a time and a memory limit.
+    A rejected query returns ``{"error": "..."}`` instead of raising: the
+    Trails adapter turns every raised error into an opaque HTTP 500.
+    """
     _bootstrap()
-    PREFIXES = """
-PREFIX drift: <https://w3id.org/word-drift/ontology#>
-PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-PREFIX owl: <http://www.w3.org/2002/07/owl#>
-PREFIX dct: <http://purl.org/dc/terms/>
-PREFIX time: <http://www.w3.org/2006/time#>
-PREFIX ontolex: <http://www.w3.org/ns/lemon/ontolex#>
-"""
-    full_query = PREFIXES + query
-    return ctx.kg.query(full_query)
+    try:
+        rows, _total = guards.run_guarded_sparql(sparql_worker.execute, query)
+    except guards.SparqlRejected as exc:
+        return {"error": str(exc)}
+    return rows
 
-
-# ---------------------------------------------------------------------------
-# Competency questions as capabilities (CQ01–CQ12)
-# ---------------------------------------------------------------------------
 
 @capability("cq_most_reframed")
 def cq_most_reframed(ctx: Context, limit: int = 10) -> list[dict]:
     """CQ01: Which trigger event reframed the most words?"""
-    from capabilities.competency import cq01_most_reframed
     _bootstrap()
-    return cq01_most_reframed(ctx.kg, limit=limit)
+    return _cq.cq01_most_reframed(ctx.kg, limit=limit)
 
 
 @capability("cq_hypotheses_for_word")
 def cq_hypotheses_for_word(ctx: Context, word: str = "Querdenker") -> list[dict]:
     """CQ02: All causal hypotheses for a given word, with evidence type and confidence."""
-    from capabilities.competency import cq02_hypotheses_for_word
     _bootstrap()
-    return cq02_hypotheses_for_word(ctx.kg, word=word)
-
-
-@capability("cq_drifttype_by_trigger")
-def cq_drifttype_by_trigger(ctx: Context) -> list[dict]:
-    """CQ03: Drift-type distribution by trigger category."""
-    from capabilities.competency import cq03_drifttype_by_trigger
-    _bootstrap()
-    return cq03_drifttype_by_trigger(ctx.kg)
-
-
-@capability("cq_cross_lingual_same_direction")
-def cq_cross_lingual_same_direction(ctx: Context) -> list[dict]:
-    """CQ04: Same-direction drift across DE and EN."""
-    from capabilities.competency import cq04_cross_lingual_same_direction
-    _bootstrap()
-    return cq04_cross_lingual_same_direction(ctx.kg)
-
-
-@capability("cq_connotation_reversed")
-def cq_connotation_reversed(ctx: Context) -> list[dict]:
-    """CQ05: Words whose connotation reversed (positive <-> negative)."""
-    from capabilities.competency import cq05_connotation_reversed
-    _bootstrap()
-    return cq05_connotation_reversed(ctx.kg)
+    return _cq.cq02_hypotheses_for_word(ctx.kg, word=word)
 
 
 @capability("cq_triggers_in_date_range")
@@ -461,71 +618,20 @@ def cq_triggers_in_date_range(
     ctx: Context, year_from: int = 1900, year_to: int = 1999
 ) -> list[dict]:
     """CQ06: Trigger events in a date range."""
-    from capabilities.competency import cq06_triggers_in_date_range
     _bootstrap()
-    return cq06_triggers_in_date_range(ctx.kg, year_from=year_from, year_to=year_to)
+    return _cq.cq06_triggers_in_date_range(ctx.kg, year_from=year_from, year_to=year_to)
 
 
-@capability("cq_speculative_only")
-def cq_speculative_only(ctx: Context) -> list[dict]:
-    """CQ07: Hypotheses resting ONLY on speculative evidence."""
-    from capabilities.competency import cq07_speculative_only
-    _bootstrap()
-    return cq07_speculative_only(ctx.kg)
+# -- 3.0: multi-group questions and metrics -----------------------------------
 
-
-@capability("cq_strongest_evidence")
-def cq_strongest_evidence(ctx: Context) -> list[dict]:
-    """CQ08: Strongest evidence tier backing each drift event."""
-    from capabilities.competency import cq08_strongest_evidence
-    _bootstrap()
-    return cq08_strongest_evidence(ctx.kg)
-
-
-@capability("cq_competing_hypotheses")
-def cq_competing_hypotheses(ctx: Context) -> list[dict]:
-    """CQ09: Drift events with competing causal hypotheses."""
-    from capabilities.competency import cq09_competing_hypotheses
-    _bootstrap()
-    return cq09_competing_hypotheses(ctx.kg)
-
-
-@capability("cq_sense_timeline")
-def cq_sense_timeline(ctx: Context) -> list[dict]:
-    """CQ10: Per-word sense timeline with connotation, ordered by first attestation."""
-    from capabilities.competency import cq10_sense_timeline
-    _bootstrap()
-    return cq10_sense_timeline(ctx.kg)
-
-
-@capability("cq_reappropriation_words")
-def cq_reappropriation_words(ctx: Context) -> list[dict]:
-    """CQ11: Reclaimed (reappropriated) words and their triggers."""
-    from capabilities.competency import cq11_reappropriation_words
-    _bootstrap()
-    return cq11_reappropriation_words(ctx.kg)
-
-
-@capability("cq_provenance_completeness")
-def cq_provenance_completeness(ctx: Context) -> list[dict]:
-    """CQ12: Drift events provenanced to at least one source (provenance completeness)."""
-    from capabilities.competency import cq12_provenance_completeness
-    _bootstrap()
-    return cq12_provenance_completeness(ctx.kg)
-
-
-# ---------------------------------------------------------------------------
-# 3.0 — Multi-group competency capabilities
-# ---------------------------------------------------------------------------
 
 @capability("cq_groups_attributing_word")
 def cq_groups_attributing_word(
     ctx: Context, word: str = "Querdenker", year: int | None = None,
 ) -> list[dict]:
     """CQ13 (3.0): Per-group sense attributions for a word."""
-    from capabilities.competency import cq13_groups_attributing_word
     _bootstrap()
-    return cq13_groups_attributing_word(ctx.kg, word=word, year=year)
+    return _cq.cq13_groups_attributing_word(ctx.kg, word=word, year=year)
 
 
 @capability("cq_region_distribution")
@@ -533,23 +639,24 @@ def cq_region_distribution(
     ctx: Context, word: str = "woke", year: int | None = None,
 ) -> list[dict]:
     """CQ14 (3.0/M5): Per-region sense weights for a word."""
-    from capabilities.competency import cq14_region_distribution
     _bootstrap()
-    return cq14_region_distribution(ctx.kg, word=word, year=year)
+    return _cq.cq14_region_distribution(ctx.kg, word=word, year=year)
 
 
-# ---------------------------------------------------------------------------
-# 3.0 — Multi-group metrics (M3): entropy, fragmentation, group divergence
-# ---------------------------------------------------------------------------
+@capability("cq_semantic_cemetery")
+def cq_semantic_cemetery(ctx: Context, threshold: float = 0.30) -> list[dict]:
+    """CQ15 (3.0/M8): Words whose historical primary sense is now marginal."""
+    _bootstrap()
+    return _cq.cq15_semantic_cemetery(ctx.kg, threshold=threshold)
+
 
 @capability("metric_semantic_entropy")
 def metric_semantic_entropy(
     ctx: Context, word: str = "Querdenker", year: int | None = None,
 ) -> dict:
     """Shannon entropy of the sense distribution for a word."""
-    from capabilities.metrics_multi_group import semantic_entropy
     _bootstrap()
-    return semantic_entropy(ctx.kg, word=word, year=year)
+    return _m3.semantic_entropy(ctx.kg, word=word, year=year)
 
 
 @capability("metric_semantic_fragmentation")
@@ -557,9 +664,8 @@ def metric_semantic_fragmentation(
     ctx: Context, word: str = "Querdenker", year: int | None = None,
 ) -> dict:
     """Gini-Simpson fragmentation over the (group, sense) grid."""
-    from capabilities.metrics_multi_group import semantic_fragmentation_index
     _bootstrap()
-    return semantic_fragmentation_index(ctx.kg, word=word, year=year)
+    return _m3.semantic_fragmentation_index(ctx.kg, word=word, year=year)
 
 
 @capability("metric_group_divergence")
@@ -567,9 +673,8 @@ def metric_group_divergence(
     ctx: Context, word: str = "Querdenker", year: int | None = None,
 ) -> dict:
     """Pairwise JSD between group sense-distributions for a word."""
-    from capabilities.metrics_multi_group import group_divergence
     _bootstrap()
-    return group_divergence(ctx.kg, word=word, year=year)
+    return _m3.group_divergence(ctx.kg, word=word, year=year)
 
 
 @capability("metric_platform_divergence")
@@ -577,485 +682,327 @@ def metric_platform_divergence(
     ctx: Context, word: str = "Querdenker", year: int | None = None,
 ) -> dict:
     """Pairwise JSD between platform sense-distributions for a word (M6)."""
-    from capabilities.metrics_multi_group import cross_platform_distance
     _bootstrap()
-    return cross_platform_distance(ctx.kg, word=word, year=year)
+    return _m3.cross_platform_distance(ctx.kg, word=word, year=year)
 
 
 @capability("metric_emotional_drift")
 def metric_emotional_drift(ctx: Context, word: str = "Querdenker") -> dict:
     """Per-group, per-year (weighted) mean valence + deltas (M7)."""
-    from capabilities.metrics_multi_group import emotional_drift
     _bootstrap()
-    return emotional_drift(ctx.kg, word=word)
-
-
-@capability("cq_semantic_cemetery")
-def cq_semantic_cemetery(ctx: Context, threshold: float = 0.30) -> list[dict]:
-    """CQ15 (3.0/M8): Words whose historical primary sense is now marginal."""
-    from capabilities.competency import cq15_semantic_cemetery
-    _bootstrap()
-    return cq15_semantic_cemetery(ctx.kg, threshold=threshold)
+    return _m3.emotional_drift(ctx.kg, word=word)
 
 
 @capability("metric_timeline")
-def metric_timeline(
-    ctx: Context, word: str = "Querdenker",
-) -> list[dict]:
+def metric_timeline(ctx: Context, word: str = "Querdenker") -> list[dict]:
     """Per-year snapshot of all three M3 metrics for a word."""
-    from capabilities.metrics_multi_group import metric_timeline as _tl
     _bootstrap()
-    return _tl(ctx.kg, word=word)
+    return _m3.metric_timeline(ctx.kg, word=word)
+
+
+# Competency questions without parameters: (number, capability, query, summary).
+# One table drives both the Trails capability and the GET /api/cq/NN route.
+_PLAIN_CQS: tuple[tuple[str, str, Callable[[Any], list[dict]], str], ...] = (
+    ("03", "cq_drifttype_by_trigger", _cq.cq03_drifttype_by_trigger,
+     "CQ03: Drift-type distribution by trigger category."),
+    ("04", "cq_cross_lingual_same_direction", _cq.cq04_cross_lingual_same_direction,
+     "CQ04: Same-direction drift across DE and EN."),
+    ("05", "cq_connotation_reversed", _cq.cq05_connotation_reversed,
+     "CQ05: Words whose connotation reversed (positive <-> negative)."),
+    ("07", "cq_speculative_only", _cq.cq07_speculative_only,
+     "CQ07: Hypotheses resting ONLY on speculative evidence."),
+    ("08", "cq_strongest_evidence", _cq.cq08_strongest_evidence,
+     "CQ08: Strongest evidence tier backing each drift event."),
+    ("09", "cq_competing_hypotheses", _cq.cq09_competing_hypotheses,
+     "CQ09: Drift events with competing causal hypotheses."),
+    ("10", "cq_sense_timeline", _cq.cq10_sense_timeline,
+     "CQ10: Per-word sense timeline with connotation, ordered by first attestation."),
+    ("11", "cq_reappropriation_words", _cq.cq11_reappropriation_words,
+     "CQ11: Reclaimed (reappropriated) words and their triggers."),
+    ("12", "cq_provenance_completeness", _cq.cq12_provenance_completeness,
+     "CQ12: Drift events provenanced to at least one source (provenance completeness)."),
+)
+
+
+def _register_plain_cq(name: str, query: Callable[[Any], list[dict]], summary: str) -> None:
+    def handler(ctx: Context) -> list[dict]:
+        _bootstrap()
+        return query(ctx.kg)
+
+    handler.__name__ = handler.__qualname__ = name
+    handler.__doc__ = summary
+    capability(name)(handler)
+
+
+for _number, _name, _query, _summary in _PLAIN_CQS:
+    _register_plain_cq(_name, _query, _summary)
 
 
 # ---------------------------------------------------------------------------
 # HTTP application factory
 # ---------------------------------------------------------------------------
 
-def create_app():
+
+def create_app(*, bind_host: str | None = None):
     """Create the FastAPI application with all routes mounted.
 
-    Wires the Trails MCP server into a FastAPI app, then adds:
-    - ``GET /graph-core.json``  — lightweight first-paint graph document
-    - ``GET /graph-detail.json`` — heavy per-word fields
-    - ``GET /graph.json``        — merged full document
-    - ``GET /api/health``        — word-drift specific health check
-    - ``GET /api/sparql``        — ad-hoc SPARQL pass-through
-    - ``GET /api/cq/{n}``        — all 12 competency-question endpoints
-    - ``/``                      — static ``site/`` directory (mounted last)
+    The Trails adapter supplies ``/invoke``, ``/mcp``, ``/graphql`` and the
+    operational endpoints; this function adds the word-drift routes listed
+    in the module docstring and mounts ``site/`` last.
+
+    Route handlers are plain ``def`` functions on purpose: Starlette runs
+    them in its thread pool, so a slow SPARQL query does not stall the
+    event loop and with it every other request.
     """
-    # Bootstrap data before creating the HTTP app so the first request is fast.
+    # Build the documents before accepting requests so the first one is fast.
     _bootstrap()
 
-    from trails.sdk import MCPServer, HTTPAdapter
-
-    mcp = MCPServer(name="word-drift", version="0.1.0")
-    adapter = HTTPAdapter(mcp, require_auth=False)
+    token_set = bool(os.environ.get("TRAILS_HTTP_TOKEN", "").strip())
+    adapter = HTTPAdapter(
+        MCPServer(name="word-drift", version="0.1.0"),
+        require_auth=token_set,
+        bind_host=bind_host,
+    )
     http_app = adapter.create_app()
 
-    # Round-2 security hardening: CSP/X-Frame/CORS-strip/rate-limit
-    # middleware. Install BEFORE the word-drift routes so the middleware
-    # wraps both the Trails-adapter routes AND the new word-drift routes
-    # (and the static StaticFiles mount). See security_middleware.py.
-    try:
-        from security_middleware import install as _install_security
-        _install_security(http_app)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("security middleware install skipped: %s", exc)
-
-    # Remove the Trails landing page route so the word-drift StaticFiles
-    # mount (added last) can own GET /. FastAPI matches routes in list order
-    # and the adapter registers GET / first, so we strip it here.
-    from starlette.routing import Route
+    # The adapter registers its own landing page at GET /.  The explorer in
+    # site/ owns that path, so drop the adapter's route.
     http_app.router.routes = [
         r for r in http_app.router.routes
-        if not (isinstance(r, Route) and r.path == "/"
-                and "GET" in (r.methods or set()))
+        if not (isinstance(r, Route) and r.path == "/" and "GET" in (r.methods or set()))
     ]
 
-    try:
-        from fastapi import Query
-        from fastapi.responses import JSONResponse
-        from starlette.staticfiles import StaticFiles
-        from trails.sdk import Context, kernel_store
+    # Security headers, CORS strip, asset caching and the /api/* rate limit.
+    # Installed before the routes so it also wraps the adapter's own routes
+    # and the static mount.  Not optional: without it the server would run
+    # unthrottled and without a content security policy.
+    security_middleware.install(http_app)
 
-        # Round 2 (d): tight year-range bounds. ``int(year)`` was safe
-        # against injection but accepted absurd values; reject anything
-        # outside [1000, 2200] at the FastAPI signature layer so the
-        # store never even sees the absurd literal. 1000 / 2200 are wide
-        # enough for any historical or near-future drift study; tighter
-        # bounds would risk false-negatives on medieval source material.
-        _YEAR_MIN, _YEAR_MAX = 1000, 2200
-        Year = Query(default=None, ge=_YEAR_MIN, le=_YEAR_MAX)
-        YearRequiredFrom = Query(default=1900, ge=_YEAR_MIN, le=_YEAR_MAX)
-        YearRequiredTo = Query(default=1999, ge=_YEAR_MIN, le=_YEAR_MAX)
+    http_app.add_middleware(GZipMiddleware, minimum_size=1024)
 
-        # ------------------------------------------------------------------
-        # Live JSON endpoints — same paths the frontend fetches
-        # ------------------------------------------------------------------
+    # Trails mounts an operator panel at /admin (full CRUD over the graph)
+    # whenever python-multipart happens to be installed, and serves it
+    # without authentication unless a token is configured.  Whether that
+    # panel is reachable must not depend on an unrelated package, so it is
+    # hidden here unless the operator has set a token for it.
+    admin_enabled = token_set or bool(os.environ.get("TRAILS_ADMIN_TOKEN", "").strip())
 
-        @http_app.get("/graph-core.json", response_model=None)
-        async def serve_graph_core():
-            """Serve graph-core.json from in-memory cache."""
-            return JSONResponse(_graph_core)
+    @http_app.middleware("http")
+    async def guard_requests(request: Request, call_next):
+        path = request.url.path
+        if not admin_enabled and (path == "/admin" or path.startswith("/admin/")):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return await call_next(request)
 
-        @http_app.get("/graph-detail.json", response_model=None)
-        async def serve_graph_detail():
-            """Serve graph-detail.json from in-memory cache."""
-            return JSONResponse(_graph_detail)
+    # -- explorer documents ---------------------------------------------------
 
-        @http_app.get("/graph.json", response_model=None)
-        async def serve_graph_full():
-            """Serve the merged graph.json document."""
-            full = copy.deepcopy(_graph_core)
-            for word in full.get("words", []):
-                detail = _graph_detail.get(word["id"], {})
-                word.update(detail)
-            return JSONResponse(full)
+    def serve_body(name: str, request: Request) -> Response:
+        return respond(_bootstrap().bodies[name], request)
 
-        # ------------------------------------------------------------------
-        # Word-drift specific API endpoints
-        # ------------------------------------------------------------------
+    def respond(body: _Body, request: Request) -> Response:
+        headers = {
+            "ETag": body.etag,
+            # Revalidate every time; the ETag makes that a cheap 304.
+            "Cache-Control": "no-cache",
+            "Vary": "Accept-Encoding",
+        }
+        if request.headers.get("if-none-match") == body.etag:
+            return Response(status_code=304, headers=headers)
+        if "gzip" in request.headers.get("accept-encoding", "").lower():
+            headers["Content-Encoding"] = "gzip"
+            return Response(body.gz, media_type="application/json", headers=headers)
+        return Response(body.raw, media_type="application/json", headers=headers)
 
-        # 3.0 version metadata — single source of truth for the site footers
-        # and citation blocks. Read once at startup; ontology version comes from
-        # the owl:versionInfo declaration in ontology/01-lexical.ttl; release
-        # tag + commit come from git when available.
-        import subprocess
-        _version_cache: dict | None = None
+    @http_app.get("/graph-core.json", response_model=None)
+    def serve_graph_core(request: Request):
+        """Light first-paint document for the explorer."""
+        return serve_body("core", request)
 
-        def _read_version_meta() -> dict:
-            nonlocal _version_cache
-            if _version_cache is not None:
-                return _version_cache
-            ontology_version = ""
-            try:
-                rows = kernel_store().query(
-                    "SELECT ?v WHERE { "
-                    "<https://w3id.org/word-drift/ontology#> "
-                    "<http://www.w3.org/2002/07/owl#versionInfo> ?v }"
-                )
-                for r in rows:
-                    v = r.get("v") if isinstance(r, dict) else None
-                    if v:
-                        ontology_version = str(v)
-                        break
-            except Exception:
-                pass
-            release_tag = ""
-            git_commit = ""
-            repo_root = Path(__file__).parent
-            try:
-                release_tag = subprocess.check_output(
-                    ["git", "describe", "--tags", "--abbrev=0", "--always"],
-                    cwd=repo_root, text=True, stderr=subprocess.DEVNULL,
-                ).strip()
-            except Exception:
-                pass
-            try:
-                git_commit = subprocess.check_output(
-                    ["git", "rev-parse", "--short", "HEAD"],
-                    cwd=repo_root, text=True, stderr=subprocess.DEVNULL,
-                ).strip()
-            except Exception:
-                pass
-            # Trails framework compat info (declared range + live version).
-            try:
-                from trails_compat import check_trails as _check_trails
-                _trails_compat = _check_trails().as_dict()
-            except Exception as exc:  # noqa: BLE001
-                _trails_compat = {
-                    "required": "",
-                    "installed": "<unknown>",
-                    "satisfied": False,
-                    "note": str(exc)[:200],
-                }
+    @http_app.get("/graph-detail.json", response_model=None)
+    def serve_graph_detail(request: Request):
+        """Per-word detail, keyed by word IRI."""
+        return serve_body("detail", request)
 
-            _version_cache = {
-                "ontology": ontology_version,
-                "release": release_tag,
-                "schemaLabel": (
-                    "Schema v" + ontology_version if ontology_version else "Schema"
-                ),
-                "releaseLabel": release_tag or "unreleased",
-                "citationVersion": release_tag or (
-                    "ontology " + ontology_version if ontology_version else "untagged"
-                ),
-                "trails": _trails_compat,
-            }
-            # W6 (W9): commit hash is info-disclosure-adjacent. Default off
-            # in production; opt in via WD_VERSION_EXPOSE_COMMIT=1 when a
-            # build pipeline wants the field on /api/version.
-            if os.environ.get("WD_VERSION_EXPOSE_COMMIT", "").strip() in {"1", "true", "yes", "on"}:
-                _version_cache["commit"] = git_commit
-            return _version_cache
+    @http_app.get("/graph.json", response_model=None)
+    def serve_graph_full(request: Request):
+        """Core and detail merged into one document."""
+        return serve_body("full", request)
 
-        @http_app.get("/api/version", response_model=None)
-        async def api_version():
-            """Single source of truth for the site's version strings."""
-            return JSONResponse(_read_version_meta())
+    @http_app.get("/graph-distribution.json", response_model=None)
+    def serve_graph_distribution(
+        request: Request,
+        refresh: int = Query(default=0, ge=0, le=1),
+        token: str = Query(default="", max_length=256),
+    ):
+        """Per-word meaning distribution (3.0), served from the cache built at start.
 
-        @http_app.get("/api/health", response_model=None)
-        async def api_health():
-            """Word-drift specific health check."""
-            _ctx = Context(trace_id="health-check", principal="system", store=kernel_store())
-            triple_count = 0
-            try:
-                rows = _ctx.kg.query("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }")
-                if rows:
-                    triple_count = int(rows[0].get("n", 0))
-            except Exception:
-                pass
-            return JSONResponse({
-                "status": "ok",
-                "triples": triple_count,
-                "words": len((_graph_core or {}).get("words", [])),
-                "triggers": len((_graph_core or {}).get("triggers", [])),
-                "load_time_s": round(_load_time_s, 2),
-            })
-
-        # SPARQL pass-through: read-only allow-list + row cap. The endpoint
-        # is unauthenticated by design (it is a developer convenience), so
-        # any mutation surface or unbounded read must be blocked here.
-        # See security findings W2 in docs/plans/word-drift-3.0/security-fixes-w1-w4.md.
-        _SPARQL_READ_RE = __import__("re").compile(
-            r"^\s*(?:#[^\n]*\n|PREFIX\s+\S+\s*:\s*<[^>]+>\s*|BASE\s+<[^>]+>\s*)*\s*"
-            r"(SELECT|ASK|DESCRIBE|CONSTRUCT)\b",
-            __import__("re").IGNORECASE,
-        )
-        _SPARQL_DENY_RE = __import__("re").compile(
-            r"\b(INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|COPY|MOVE|ADD)\s+"
-            r"(?:DATA|WHERE|GRAPH|SILENT|INTO|FROM)\b",
-            __import__("re").IGNORECASE,
-        )
-        _SPARQL_ROW_CAP = int(os.environ.get("WD_SPARQL_MAX_ROWS", "5000"))
-
-        @http_app.get("/api/sparql", response_model=None)
-        async def api_sparql(query: str):
-            """Execute a read-only SPARQL query (SELECT / ASK / DESCRIBE /
-            CONSTRUCT). Mutation verbs are rejected with HTTP 403. Results
-            are capped at ``WD_SPARQL_MAX_ROWS`` (default 5000). The body
-            limit is enforced by FastAPI; consider adding a reverse proxy
-            limit on the query length in deployments."""
-            q = query or ""
-            if len(q) > 8192:
+        ``?refresh=1&token=<WD_DEV_ADMIN_TOKEN>`` rebuilds it without a
+        restart.  Without ``WD_DEV_ADMIN_TOKEN`` in the environment a
+        refresh is refused.
+        """
+        if refresh:
+            admin_token = os.environ.get("WD_DEV_ADMIN_TOKEN", "").strip()
+            if not admin_token:
                 return JSONResponse(
-                    {"error": "query too long (max 8192 chars)"}, status_code=413
-                )
-            if not _SPARQL_READ_RE.match(q):
-                return JSONResponse(
-                    {"error": "only SELECT/ASK/DESCRIBE/CONSTRUCT queries are allowed"},
+                    {"error": "refresh disabled: WD_DEV_ADMIN_TOKEN is not set"},
                     status_code=403,
                 )
-            if _SPARQL_DENY_RE.search(q):
-                return JSONResponse(
-                    {"error": "mutation keywords are not permitted on this endpoint"},
-                    status_code=403,
-                )
-            _ctx = Context(trace_id="sparql", principal="system", store=kernel_store())
-            try:
-                rows = _ctx.kg.query(q)
-            except Exception as exc:
-                return JSONResponse({"error": str(exc)[:400]}, status_code=400)
-            # Cap the row count even on legitimate but enormous SELECTs.
-            # Backward-compat: still return a bare list; signal truncation
-            # via the X-Total-Rows / X-Truncated headers.
-            headers: dict[str, str] = {}
-            if isinstance(rows, list):
-                headers["X-Total-Rows"] = str(len(rows))
-                if len(rows) > _SPARQL_ROW_CAP:
-                    rows = rows[:_SPARQL_ROW_CAP]
-                    headers["X-Truncated"] = "true"
-            return JSONResponse(rows, headers=headers)
+            if not hmac.compare_digest(token.encode(), admin_token.encode()):
+                return JSONResponse({"error": "invalid admin token"}, status_code=403)
+            return respond(rebuild_distribution(), request)
+        _bootstrap()
+        return respond(_distribution or rebuild_distribution(), request)
 
-        # ------------------------------------------------------------------
-        # Competency question REST endpoints
-        # ------------------------------------------------------------------
+    # -- word-drift API ---------------------------------------------------------
 
-        from capabilities import competency as _cq
+    # Computed once per application: it shells out to git.
+    version_cache: dict = {}
 
-        @http_app.get("/api/cq/01", response_model=None)
-        async def api_cq01(limit: int = 10):
-            """CQ01: Which trigger event reframed the most words?"""
-            _ctx = Context(trace_id="cq01", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq01_most_reframed(_ctx.kg, limit=limit))
+    @http_app.get("/api/version", response_model=None)
+    def api_version():
+        """Version strings for the site footers and citation blocks."""
+        if not version_cache:
+            version_cache.update(version_payload())
+        return version_cache
 
-        @http_app.get("/api/cq/02", response_model=None)
-        async def api_cq02(word: str = "Querdenker"):
-            """CQ02: All causal hypotheses for a given word."""
-            _ctx = Context(trace_id="cq02", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq02_hypotheses_for_word(_ctx.kg, word=word))
+    @http_app.get("/api/health", response_model=None)
+    def api_health():
+        """Dataset counts; also the container health check."""
+        return health_payload()
 
-        @http_app.get("/api/cq/03", response_model=None)
-        async def api_cq03():
-            """CQ03: Drift-type distribution by trigger category."""
-            _ctx = Context(trace_id="cq03", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq03_drifttype_by_trigger(_ctx.kg))
+    @http_app.get("/api/words", response_model=None)
+    def api_words(language: str | None = Query(default=None, max_length=16)):
+        """All words (light objects), optionally filtered by language tag."""
+        return list_words(language)
 
-        @http_app.get("/api/cq/04", response_model=None)
-        async def api_cq04():
-            """CQ04: Same-direction drift across DE and EN."""
-            _ctx = Context(trace_id="cq04", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq04_cross_lingual_same_direction(_ctx.kg))
+    @http_app.get("/api/word/{lemma:path}", response_model=None)
+    def api_word(lemma: str):
+        """Full detail for every word whose written form equals *lemma*."""
+        matches = find_word(lemma)
+        if not matches:
+            raise HTTPException(status_code=404, detail=f"no word with written form {lemma!r}")
+        return matches
 
-        @http_app.get("/api/cq/05", response_model=None)
-        async def api_cq05():
-            """CQ05: Words whose connotation reversed."""
-            _ctx = Context(trace_id="cq05", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq05_connotation_reversed(_ctx.kg))
+    def answer_sparql(query: str) -> Response:
+        try:
+            rows, total = guards.run_guarded_sparql(sparql_worker.execute, query)
+        except guards.SparqlRejected as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        headers = {"X-Total-Rows": str(total)}
+        if total > len(rows):
+            headers["X-Truncated"] = "true"
+        return JSONResponse(rows, headers=headers)
 
-        @http_app.get("/api/cq/06", response_model=None)
-        async def api_cq06(year_from: int = YearRequiredFrom, year_to: int = YearRequiredTo):
-            """CQ06: Trigger events in a date range."""
-            _ctx = Context(trace_id="cq06", principal="system", store=kernel_store())
+    @http_app.get("/api/sparql", response_model=None)
+    def api_sparql_get(query: str = Query(max_length=guards.MAX_QUERY_CHARS)):
+        """Run a read-only SPARQL SELECT or ASK query (``?query=``)."""
+        return answer_sparql(query)
+
+    @http_app.post("/api/sparql", response_model=None)
+    async def api_sparql_post(request: Request):
+        """Run a read-only SPARQL query sent as an ``application/sparql-query`` body."""
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media_type != "application/sparql-query":
             return JSONResponse(
-                _cq.cq06_triggers_in_date_range(_ctx.kg, year_from=year_from, year_to=year_to)
+                {"error": "send the query as an application/sparql-query body"},
+                status_code=415,
             )
+        raw = await request.body()
+        if len(raw) > 4 * guards.MAX_QUERY_CHARS:
+            return JSONResponse({"error": "query too long"}, status_code=413)
+        try:
+            query = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return JSONResponse({"error": "the query must be UTF-8"}, status_code=400)
+        return await run_in_threadpool(answer_sparql, query)
 
-        @http_app.get("/api/cq/07", response_model=None)
-        async def api_cq07():
-            """CQ07: Hypotheses resting ONLY on speculative evidence."""
-            _ctx = Context(trace_id="cq07", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq07_speculative_only(_ctx.kg))
+    # -- competency questions ---------------------------------------------------
 
-        @http_app.get("/api/cq/08", response_model=None)
-        async def api_cq08():
-            """CQ08: Strongest evidence tier backing each drift event."""
-            _ctx = Context(trace_id="cq08", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq08_strongest_evidence(_ctx.kg))
+    @http_app.get("/api/cq/01", response_model=None, summary="CQ01: Which trigger event reframed the most words?")
+    def api_cq01(limit: int = Query(default=10, ge=1, le=_cq.MAX_LIMIT)):
+        return _cq.cq01_most_reframed(_kg(), limit=limit)
 
-        @http_app.get("/api/cq/09", response_model=None)
-        async def api_cq09():
-            """CQ09: Drift events with competing causal hypotheses."""
-            _ctx = Context(trace_id="cq09", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq09_competing_hypotheses(_ctx.kg))
+    @http_app.get("/api/cq/02", response_model=None, summary="CQ02: All causal hypotheses for a given word.")
+    def api_cq02(word: str = Query(default="Querdenker", min_length=1, max_length=200)):
+        return _cq.cq02_hypotheses_for_word(_kg(), word=word)
 
-        @http_app.get("/api/cq/10", response_model=None)
-        async def api_cq10():
-            """CQ10: Per-word sense timeline with connotation."""
-            _ctx = Context(trace_id="cq10", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq10_sense_timeline(_ctx.kg))
+    @http_app.get("/api/cq/06", response_model=None, summary="CQ06: Trigger events in a date range.")
+    def api_cq06(
+        year_from: int = Query(default=1900, ge=_cq.YEAR_MIN, le=_cq.YEAR_MAX),
+        year_to: int = Query(default=1999, ge=_cq.YEAR_MIN, le=_cq.YEAR_MAX),
+    ):
+        return _cq.cq06_triggers_in_date_range(_kg(), year_from=year_from, year_to=year_to)
 
-        @http_app.get("/api/cq/11", response_model=None)
-        async def api_cq11():
-            """CQ11: Reappropriated words and their triggers."""
-            _ctx = Context(trace_id="cq11", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq11_reappropriation_words(_ctx.kg))
+    # -- 3.0: multi-group questions and metrics ----------------------------------
 
-        @http_app.get("/api/cq/12", response_model=None)
-        async def api_cq12():
-            """CQ12: Drift events with source provenance."""
-            _ctx = Context(trace_id="cq12", principal="system", store=kernel_store())
-            return JSONResponse(_cq.cq12_provenance_completeness(_ctx.kg))
+    def word_param(default: str):
+        return Query(default=default, min_length=1, max_length=200)
 
-        @http_app.get("/api/cq/13", response_model=None)
-        async def api_cq13(word: str = "Querdenker", year: int | None = Year):
-            """CQ13 (3.0): Per-group sense attributions for a word."""
-            _ctx = Context(trace_id="cq13", principal="system", store=kernel_store())
-            return JSONResponse(
-                _cq.cq13_groups_attributing_word(_ctx.kg, word=word, year=year)
-            )
+    def year_param():
+        return Query(default=None, ge=_cq.YEAR_MIN, le=_cq.YEAR_MAX)
 
-        @http_app.get("/api/cq/14", response_model=None)
-        async def api_cq14(word: str = "woke", year: int | None = Year):
-            """CQ14 (3.0/M5): Per-region sense weights for a word."""
-            _ctx = Context(trace_id="cq14", principal="system", store=kernel_store())
-            return JSONResponse(
-                _cq.cq14_region_distribution(_ctx.kg, word=word, year=year)
-            )
+    @http_app.get("/api/cq/13", response_model=None, summary="CQ13: Per-group sense attributions for a word.")
+    def api_cq13(word: str = word_param("Querdenker"), year: int | None = year_param()):
+        return _cq.cq13_groups_attributing_word(_kg(), word=word, year=year)
 
-        @http_app.get("/api/cq/15", response_model=None)
-        async def api_cq15(threshold: float = 0.30):
-            """CQ15 (3.0/M8): Semantic Cemetery view."""
-            _ctx = Context(trace_id="cq15", principal="system", store=kernel_store())
-            return JSONResponse(
-                _cq.cq15_semantic_cemetery(_ctx.kg, threshold=threshold)
-            )
+    @http_app.get("/api/cq/14", response_model=None, summary="CQ14: Per-region sense weights for a word.")
+    def api_cq14(word: str = word_param("woke"), year: int | None = year_param()):
+        return _cq.cq14_region_distribution(_kg(), word=word, year=year)
 
-        # 3.0 multi-group metrics ------------------------------------------------
-        from capabilities import metrics_multi_group as _m3
+    @http_app.get("/api/cq/15", response_model=None, summary="CQ15: Words whose historical primary sense is now marginal.")
+    def api_cq15(threshold: float = Query(default=0.30, ge=0.0, le=1.0)):
+        return _cq.cq15_semantic_cemetery(_kg(), threshold=threshold)
 
-        @http_app.get("/api/metrics/entropy", response_model=None)
-        async def api_metric_entropy(word: str = "Querdenker", year: int | None = Year):
-            """Semantic entropy of the sense distribution for a word."""
-            _ctx = Context(trace_id="m3-entropy", principal="system", store=kernel_store())
-            return JSONResponse(_m3.semantic_entropy(_ctx.kg, word=word, year=year))
+    @http_app.get("/api/metrics/entropy", response_model=None)
+    def api_metric_entropy(word: str = word_param("Querdenker"), year: int | None = year_param()):
+        """Semantic entropy of the sense distribution for a word."""
+        return _m3.semantic_entropy(_kg(), word=word, year=year)
 
-        @http_app.get("/api/metrics/fragmentation", response_model=None)
-        async def api_metric_fragmentation(word: str = "Querdenker", year: int | None = Year):
-            """Gini-Simpson fragmentation over the (group, sense) grid."""
-            _ctx = Context(trace_id="m3-frag", principal="system", store=kernel_store())
-            return JSONResponse(
-                _m3.semantic_fragmentation_index(_ctx.kg, word=word, year=year)
-            )
+    @http_app.get("/api/metrics/fragmentation", response_model=None)
+    def api_metric_fragmentation(word: str = word_param("Querdenker"), year: int | None = year_param()):
+        """Gini-Simpson fragmentation over the (group, sense) grid."""
+        return _m3.semantic_fragmentation_index(_kg(), word=word, year=year)
 
-        @http_app.get("/api/metrics/divergence", response_model=None)
-        async def api_metric_divergence(word: str = "Querdenker", year: int | None = Year):
-            """Pairwise Jensen-Shannon divergence between group sense-distributions."""
-            _ctx = Context(trace_id="m3-div", principal="system", store=kernel_store())
-            return JSONResponse(_m3.group_divergence(_ctx.kg, word=word, year=year))
+    @http_app.get("/api/metrics/divergence", response_model=None)
+    def api_metric_divergence(word: str = word_param("Querdenker"), year: int | None = year_param()):
+        """Pairwise Jensen-Shannon divergence between group sense-distributions."""
+        return _m3.group_divergence(_kg(), word=word, year=year)
 
-        @http_app.get("/api/metrics/platform-divergence", response_model=None)
-        async def api_metric_platform_divergence(word: str = "Querdenker", year: int | None = Year):
-            """M6: pairwise JSD between platform sense-distributions."""
-            _ctx = Context(trace_id="m6-div", principal="system", store=kernel_store())
-            return JSONResponse(_m3.cross_platform_distance(_ctx.kg, word=word, year=year))
+    @http_app.get("/api/metrics/platform-divergence", response_model=None)
+    def api_metric_platform_divergence(word: str = word_param("Querdenker"), year: int | None = year_param()):
+        """Pairwise Jensen-Shannon divergence between platform sense-distributions."""
+        return _m3.cross_platform_distance(_kg(), word=word, year=year)
 
-        @http_app.get("/api/metrics/emotional-drift", response_model=None)
-        async def api_metric_emotional_drift(word: str = "Querdenker"):
-            """M7: per-group, per-year valence trajectory and deltas."""
-            _ctx = Context(trace_id="m7-emo", principal="system", store=kernel_store())
-            return JSONResponse(_m3.emotional_drift(_ctx.kg, word=word))
+    @http_app.get("/api/metrics/emotional-drift", response_model=None)
+    def api_metric_emotional_drift(word: str = word_param("Querdenker")):
+        """Per-group, per-year valence trajectory and deltas."""
+        return _m3.emotional_drift(_kg(), word=word)
 
-        @http_app.get("/api/metrics/timeline", response_model=None)
-        async def api_metric_timeline(word: str = "Querdenker"):
-            """Per-year snapshot of all three M3 metrics for a word."""
-            _ctx = Context(trace_id="m3-tl", principal="system", store=kernel_store())
-            return JSONResponse(_m3.metric_timeline(_ctx.kg, word=word))
+    @http_app.get("/api/metrics/timeline", response_model=None)
+    def api_metric_timeline(word: str = word_param("Querdenker")):
+        """Per-year snapshot of entropy, fragmentation and divergence for a word."""
+        return _m3.metric_timeline(_kg(), word=word)
 
-        # 3.0 meaning distribution endpoint (M4) ---------------------------------
-        # Returns every Word that has at least one MeaningAttribution, with its
-        # senses, groups, per-year attribution records, and the metric timeline.
-        # Frontend (assets/views/distribution.js) renders this directly; no need
-        # for the heavy graph_builder pipeline.
+    def add_plain_cq(number: str, query: Callable[[Any], list[dict]], summary: str) -> None:
+        def endpoint():
+            return query(_kg())
 
-        @http_app.get("/graph-distribution.json", response_model=None)
-        async def serve_graph_distribution(refresh: int = 0, token: str = ""):
-            """Per-word meaning-distribution document for the 3.0 viz.
-
-            W5 (W9): served from a cache built once during ``_bootstrap()``.
-            Pass ``?refresh=1&token=<WD_DEV_ADMIN_TOKEN>`` to force a
-            rebuild without restarting the process; the admin token is
-            required when ``WD_DEV_ADMIN_TOKEN`` is set in the env, so
-            ``?refresh=1`` alone is a no-op in production deployments.
-            """
-            global _graph_distribution
-            if refresh:
-                admin_token = os.environ.get("WD_DEV_ADMIN_TOKEN", "").strip()
-                if not admin_token:
-                    return JSONResponse(
-                        {"error": "refresh disabled: WD_DEV_ADMIN_TOKEN is not set"},
-                        status_code=403,
-                    )
-                if token != admin_token:
-                    return JSONResponse(
-                        {"error": "invalid admin token"}, status_code=403,
-                    )
-                _ctx = Context(
-                    trace_id="dist-refresh", principal="system:admin",
-                    store=kernel_store(),
-                )
-                _graph_distribution = _build_graph_distribution(_ctx)
-            if _graph_distribution is None:
-                # Defensive: bootstrap may have skipped this artefact.
-                _ctx = Context(
-                    trace_id="dist-lazy", principal="system",
-                    store=kernel_store(),
-                )
-                _graph_distribution = _build_graph_distribution(_ctx)
-            return JSONResponse(_graph_distribution)
-
-        # ------------------------------------------------------------------
-        # Static site — mounted LAST so API routes take precedence
-        # ------------------------------------------------------------------
-        site_dir = Path(__file__).parent / "site"
-        if site_dir.exists():
-            http_app.mount(
-                "/",
-                StaticFiles(directory=str(site_dir), html=True),
-                name="site",
-            )
-            logger.info("Static site mounted at / from %s", site_dir)
-        else:
-            logger.info(
-                "No site/ directory found; static frontend not served. "
-                "Copy or symlink the word-drift site/ here."
-            )
-
-    except ImportError as exc:
-        logger.warning(
-            "FastAPI/starlette not available, running without static site: %s", exc
+        endpoint.__name__ = f"api_cq{number}"
+        http_app.add_api_route(
+            f"/api/cq/{number}", endpoint, methods=["GET"],
+            response_model=None, summary=summary,
         )
+
+    for number, _capability_name, query, summary in _PLAIN_CQS:
+        add_plain_cq(number, query, summary)
+
+    # -- static explorer, mounted last so the routes above take precedence -------
+
+    if SITE_DIR.is_dir():
+        http_app.mount("/", StaticFiles(directory=str(SITE_DIR), html=True), name="site")
+        logger.info("static site mounted at / from %s", SITE_DIR)
+    else:
+        logger.warning("no site/ directory at %s; the explorer is not served", SITE_DIR)
 
     return http_app
 
@@ -1065,16 +1012,17 @@ def create_app():
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
+    import uvicorn
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s — %(message)s",
     )
-    try:
-        import uvicorn
-
-        port = int(os.environ.get("PORT", 8080))
-        uvicorn.run(create_app(), host="0.0.0.0", port=port)
-    except ImportError:
-        # Fallback: bootstrap and exit (no MCP runner without the App facade)
-        _bootstrap()
-        logger.info("uvicorn not available; bootstrap complete, exiting.")
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8080"))
+    application = create_app(bind_host=host)
+    if guards.sparql_enabled():
+        # Load the SPARQL workers in the background so the first query
+        # does not wait for them.
+        sparql_worker.pool().start()
+    uvicorn.run(application, host=host, port=port)

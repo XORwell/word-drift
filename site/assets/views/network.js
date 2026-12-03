@@ -40,6 +40,13 @@
       cssVar("--dt-metonymization", "#c2410c"),  // orange
       cssVar("--dt-reappropriation", "#0f766e"), // teal
       cssVar("--dt-pejoration", "#dc2626"),      // red
+      // The data has more than ten categories. Without these the smallest
+      // ones fall back to the grey that also marks word nodes.
+      "#0891b2", // cyan
+      "#65a30d", // lime
+      "#a16207", // ochre
+      "#9333ea", // purple
+      "#475569", // slate
     ];
   }
   function catUnknown() { return cssVar("--text-faint", "#73788c"); }

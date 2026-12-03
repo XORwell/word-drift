@@ -184,10 +184,16 @@ def test_querdenker_fixture_references_dwug_source():
 
 
 def test_curated_querdenker_fixture_preserved():
-    curated = _EXAMPLES / "querdenker-multigroup-curated.ttl"
+    # Kept outside examples/: everything below examples/ is loaded, and the
+    # curated file defines the same attributions as its replacement.
+    curated = _EXAMPLES.parent / "docs" / "archive" / "querdenker-multigroup-curated.ttl"
     assert curated.exists(), (
-        "expected examples/querdenker-multigroup-curated.ttl to hold the original "
-        "curated fixture (renamed in W12)."
+        "expected docs/archive/querdenker-multigroup-curated.ttl to hold the "
+        "original curated fixture (renamed in W12)."
+    )
+    assert not (_EXAMPLES / curated.name).exists(), (
+        "the curated fixture must not sit in examples/, where it is loaded "
+        "next to its replacement"
     )
     g = _parse(curated)
     assert len(g) > 0

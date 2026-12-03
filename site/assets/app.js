@@ -1736,8 +1736,11 @@ function renderTriggerTimeline() {
   });
 
   // Category colour
-  const catSet = [...new Set(nodes.map(n => n.category).filter(Boolean))];
-  const catColor = d3.scaleOrdinal(d3.schemeTableau10).domain(catSet);
+  // The data has more trigger categories than Tableau10 has colours; a
+  // ten-colour scale would silently give two categories the same colour.
+  // Sorted domain: a category keeps its colour whatever the row order.
+  const catSet = [...new Set(nodes.map(n => n.category).filter(Boolean))].sort();
+  const catColor = d3.scaleOrdinal(d3.schemeTableau10.concat(d3.schemeDark2)).domain(catSet);
 
   g.selectAll(".trig-circle").data(nodes).join("circle")
     .attr("class", "trig-circle")

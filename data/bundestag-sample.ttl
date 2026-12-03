@@ -7,7 +7,7 @@
 @prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
-# Bundestag plenary sketch — word = Brandmauer.
+# Bundestag plenary sketch: word = Brandmauer.
 # Each mention of the target word is aggregated to the speaker's
 # Fraktion (never the individual). No speech text or speaker IDs
 # are stored. See etl/bundestag_ingest.py for caveats.

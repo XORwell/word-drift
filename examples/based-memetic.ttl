@@ -6,7 +6,7 @@
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M8: "based" memetic mutation overlay
+# WORD-DRIFT 3.0, M8: "based" memetic mutation overlay
 # Composes with examples/based.ttl. Reclassifies the existing
 # drift event as a drift:MemeticMutation subtype
 # (drift:IronicAppropriation) and adds platform-origin metadata.

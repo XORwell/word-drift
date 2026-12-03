@@ -13,8 +13,17 @@ Usage
 
 Contract
 --------
-See /tmp/word-drift-orig/site/DATA-CONTRACT.md and the docstring of
+See ``site/DATA-CONTRACT.md`` and the docstring of
 :func:`build_graph_document` for the full JSON schema.
+
+Determinism
+-----------
+The document is published as a static snapshot (``site/graph-*.json``),
+so two builds from the same sources must be byte-identical.  SPARQL gives
+no row order beyond ``ORDER BY``, and several builders keep "the first
+row seen" when a subject carries more than one value for a property.
+:func:`_select` therefore sorts every result set canonically before it
+is used.
 """
 from __future__ import annotations
 
@@ -48,6 +57,27 @@ PREFIX prov:    <http://www.w3.org/ns/prov#>
 # ---------------------------------------------------------------------------
 # Low-level helpers
 # ---------------------------------------------------------------------------
+
+
+def _row_key(row: dict[str, Any]) -> list[tuple[str, str]]:
+    """Total order over result rows: bound variables, by name, with values."""
+    return sorted(
+        (name, "" if value is None else str(value)) for name, value in row.items()
+    )
+
+
+def _select(kg: "KG", body: str) -> list[dict[str, Any]]:
+    """Run a SELECT with the shared prefixes; return rows in canonical order.
+
+    Sorting makes "first row wins" merges independent of the store's
+    iteration order (see the module docstring).
+    """
+    return sorted(kg.query(PREFIXES + body), key=_row_key)
+
+
+def _local_name(iri: str) -> str:
+    """Return the fragment or last path segment of an IRI."""
+    return iri.rsplit("/", 1)[-1].rsplit("#", 1)[-1]
 
 
 def _val(binding: Any) -> str | None:
@@ -98,7 +128,7 @@ def _float_val(binding: Any) -> float | None:
 
 def derive_source(word_uri: str) -> str:
     """Map a word IRI to a human-readable source label."""
-    local = word_uri.rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+    local = _local_name(word_uri)
     if "-gfds-" in local:
         return "GfdS"
     if "-freq-" in local:
@@ -127,6 +157,15 @@ def derive_quality(source: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _category_label(row: dict[str, Any]) -> str | None:
+    """English prefLabel of a trigger category, else the concept's local name."""
+    label = _val(row.get("catLabel"))
+    if label:
+        return label
+    cat = _val(row.get("cat"))
+    return _local_name(cat) if cat else None
+
+
 def build_triggers(kg: "KG") -> list[dict]:
     """Return all drift:TriggerEvent nodes as dicts.
 
@@ -136,8 +175,8 @@ def build_triggers(kg: "KG") -> list[dict]:
         Each dict has keys: ``id``, ``label``, ``date``, ``category``,
         ``wikidataSameAs``, ``description``.
     """
-    rows = kg.query(PREFIXES + """
-        SELECT DISTINCT ?te ?labelEn ?labelAny ?catLabel ?date ?sameAs ?desc
+    rows = _select(kg, """
+        SELECT DISTINCT ?te ?labelEn ?labelAny ?cat ?catLabel ?date ?sameAs ?desc
         WHERE {
           ?te a drift:TriggerEvent .
           OPTIONAL { ?te rdfs:label ?labelEn   FILTER (lang(?labelEn) = "en") }
@@ -164,13 +203,13 @@ def build_triggers(kg: "KG") -> list[dict]:
             label = (
                 _val(row.get("labelEn"))
                 or _val(row.get("labelAny"))
-                or te_id.rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+                or _local_name(te_id)
             )
             trigger_map[te_id] = {
                 "id": te_id,
                 "label": label,
                 "date": _int_val(row.get("date")),
-                "category": _val(row.get("catLabel")),
+                "category": _category_label(row),
                 "wikidataSameAs": _val(row.get("sameAs")),
                 "description": _val(row.get("desc")),
             }
@@ -182,9 +221,7 @@ def build_triggers(kg: "KG") -> list[dict]:
                 if same:
                     existing["wikidataSameAs"] = same
             if existing["category"] is None:
-                cat = _val(row.get("catLabel"))
-                if cat:
-                    existing["category"] = cat
+                existing["category"] = _category_label(row)
 
     return list(trigger_map.values())
 
@@ -208,7 +245,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
         ``yearEnd``, ``confidence``, ``triggerIds``.
     """
     # Base drift event attributes.
-    base_rows = kg.query(PREFIXES + """
+    base_rows = _select(kg, """
         SELECT ?de ?word ?senseFrom ?senseTo ?year ?confidence
         WHERE {
           ?de a drift:DriftEvent ;
@@ -222,7 +259,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
         """)
 
     # Drift-interval fallback (begin/end year when driftYear is absent).
-    interval_rows = kg.query(PREFIXES + """
+    interval_rows = _select(kg, """
         SELECT ?de ?beginYear ?endYear
         WHERE {
           ?de a drift:DriftEvent .
@@ -247,7 +284,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
             )
 
     # Drift types per event.
-    dtype_rows = kg.query(PREFIXES + """
+    dtype_rows = _select(kg, """
         SELECT ?de ?dt ?dtLabel
         WHERE {
           ?de a drift:DriftEvent ;
@@ -266,7 +303,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
             dtype_map[de_id].append((dt_id, dt_label))
 
     # Trigger links via CausalHypothesis (canonical path, ADR-0004).
-    hyp_rows = kg.query(PREFIXES + """
+    hyp_rows = _select(kg, """
         SELECT ?de ?trigger ?conf ?evType ?evLabel
         WHERE {
           ?hyp a drift:CausalHypothesis ;
@@ -298,7 +335,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
             hyp_map[de_id][trig]["evidenceLabels"].append(ev_label)
 
     # Legacy fallback: direct drift:triggeredBy (old data may use this).
-    legacy_rows = kg.query(PREFIXES + """
+    legacy_rows = _select(kg, """
         SELECT ?de ?trigger
         WHERE {
           ?de a drift:DriftEvent ;
@@ -361,7 +398,7 @@ def build_drift_events(kg: "KG") -> list[dict]:
 def build_words(
     kg: "KG",
     drift_event_map: dict[str, dict],
-) -> list[dict]:
+) -> tuple[list[dict], int, int]:
     """Return all drift:Word nodes with senses and frequency observations.
 
     Parameters
@@ -374,12 +411,14 @@ def build_words(
 
     Returns
     -------
-    list[dict]
-        Each dict is a FULL word object (LIGHT + HEAVY fields).
-        See DATA-CONTRACT.md for the field schema.
+    tuple[list[dict], int, int]
+        ``(words, raw_count, merge_count)``.  Each word dict is a FULL
+        word object (LIGHT + HEAVY fields, see DATA-CONTRACT.md).
+        ``raw_count`` is the number of distinct drift:Word IRIs and
+        ``merge_count`` the number merged away as duplicates.
     """
     # Word base attributes.
-    word_rows = kg.query(PREFIXES + """
+    word_rows = _select(kg, """
         SELECT DISTINCT ?word ?writtenForm ?language
         WHERE {
           ?word a drift:Word .
@@ -390,7 +429,7 @@ def build_words(
         """)
 
     # Senses per word.
-    sense_rows = kg.query(PREFIXES + """
+    sense_rows = _select(kg, """
         SELECT ?word ?sense ?glossEn ?glossAny ?connotation ?connotationLabel ?firstAttested
         WHERE {
           ?word a drift:Word ;
@@ -408,7 +447,7 @@ def build_words(
         """)
 
     # Sense attested intervals.
-    sense_interval_rows = kg.query(PREFIXES + """
+    sense_interval_rows = _select(kg, """
         SELECT ?sense ?beginYear ?endYear
         WHERE {
           ?sense a drift:Sense ;
@@ -433,7 +472,7 @@ def build_words(
             )
 
     # Frequency observations per word.
-    freq_rows = kg.query(PREFIXES + """
+    freq_rows = _select(kg, """
         SELECT ?word ?year ?freq
         WHERE {
           ?obs a drift:FrequencyObservation ;
@@ -445,7 +484,7 @@ def build_words(
         """)
 
     # Cross-lingual links.
-    xling_rows = kg.query(PREFIXES + """
+    xling_rows = _select(kg, """
         SELECT ?word ?xLing
         WHERE {
           ?word a drift:Word ;
@@ -526,18 +565,22 @@ def build_words(
 
     raw_candidates: list[dict] = []
     raw_count = 0
+    seen_word_ids: set[str] = set()
 
     for row in word_rows:
         word_id = _val(row.get("word"))
-        if not word_id:
+        if not word_id or word_id in seen_word_ids:
+            # A word with two written forms yields two rows.  Emit it once:
+            # the per-word detail map is keyed by this IRI.
             continue
+        seen_word_ids.add(word_id)
         raw_count += 1
 
         written_form_raw = _val(row.get("writtenForm"))
         sense_ids = word_to_sense_ids.get(word_id, [])
         if written_form_raw is None and not sense_ids:
             continue
-        written_form = written_form_raw or word_id.rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+        written_form = written_form_raw or _local_name(word_id)
 
         language = _val(row.get("language"))
 
@@ -660,7 +703,7 @@ def build_drift_types(kg: "KG") -> list[dict]:
         Each dict has keys: ``id``, ``label``, ``broaderId``,
         ``broaderLabel``.  Sorted by (broaderLabel, label).
     """
-    rows = kg.query(PREFIXES + """
+    rows = _select(kg, """
         SELECT DISTINCT ?concept ?label ?broader ?broaderLabel
         WHERE {
           ?concept a skos:Concept ;
@@ -813,7 +856,7 @@ def build_facets(
     })
 
     # Evidence types from SKOS.
-    ev_rows = kg.query(PREFIXES + """
+    ev_rows = _select(kg, """
         SELECT DISTINCT ?concept ?label
         WHERE {
           ?concept a skos:Concept ;
@@ -863,7 +906,7 @@ def _build_causal_index(
 
     Used to populate the ``causes`` field in driftEventsFlat.
     """
-    rows = kg.query(PREFIXES + """
+    rows = _select(kg, """
         SELECT ?de ?trigger ?conf ?evType ?evLabel
         WHERE {
           ?hyp a drift:CausalHypothesis ;

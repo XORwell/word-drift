@@ -165,7 +165,7 @@ def emit_ttl(
 ) -> str:
     lines = [_PRELUDE]
     lines.append(
-        f"# Bundestag plenary sketch — word = {word}.\n"
+        f"# Bundestag plenary sketch: word = {word}.\n"
         "# Each mention of the target word is aggregated to the speaker's\n"
         "# Fraktion (never the individual). No speech text or speaker IDs\n"
         "# are stored. See etl/bundestag_ingest.py for caveats.\n"

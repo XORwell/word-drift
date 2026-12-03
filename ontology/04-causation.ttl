@@ -37,6 +37,21 @@ drift:Cultural    a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; s
 drift:Media       a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "media / internet"@en .
 drift:Commercial  a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "commercial / brand"@en .
 
+# Categories used by the imported data (data/owid.ttl, data/gfds/). They were
+# referenced there without being declared, which left 192 triggers without a
+# category label and failed the sh:class check in shapes/drift-event-shape.ttl.
+# drift:Health overlaps drift:Pandemic, and drift:Ecological (GfdS) overlaps
+# drift:Environmental (OWID); they are declared as used, not merged.
+drift:Economic      a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "economic"@en .
+drift:Social        a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "social"@en .
+drift:Health        a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "health"@en .
+drift:Sport         a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "sport"@en .
+drift:Legal         a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "legal"@en .
+drift:Environmental a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "environmental"@en .
+drift:Ecological    a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "ecological"@en .
+drift:Linguistic    a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "linguistic"@en .
+drift:Scientific    a skos:Concept ; skos:inScheme drift:TriggerCategoryScheme ; skos:prefLabel "scientific"@en .
+
 drift:triggerCategory a owl:ObjectProperty ;
     rdfs:label "trigger category"@en ;
     rdfs:domain drift:TriggerEvent ;

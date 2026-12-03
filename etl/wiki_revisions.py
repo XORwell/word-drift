@@ -64,7 +64,7 @@ _COHORTS = [
     ("post-2020", 2020, 2026,
      "Editors whose account was created in 2020 or later (Querdenken era)."),
     ("anon", 0, 0,
-     "Anonymous IP edits — no account, no cohort attribution."),
+     "Anonymous IP edits: no account, no cohort attribution."),
 ]
 
 
@@ -177,9 +177,9 @@ def emit_ttl(
     """Render Group + MeaningAttribution TTL for a Querdenker-style word."""
     lines = [_PRELUDE]
     lines.append(
-        f"# Wikipedia revisions sketch — article = {article_url}\n"
+        f"# Wikipedia revisions sketch: article = {article_url}\n"
         "# This is a SKETCH. Each MeaningAttribution counts revisions by\n"
-        "# (editor cohort, half-decade) — see etl/wiki_revisions.py for the\n"
+        "# (editor cohort, half-decade), see etl/wiki_revisions.py for the\n"
         "# proxy assumption. The bucket maps to the article's contested\n"
         "# sense (here: the post-2020 'covid' reading for Querdenker).\n"
     )
@@ -190,7 +190,7 @@ def emit_ttl(
     src_iri = f"wdr:src-wiki-{word_slug}-revisions"
     lines.append(
         f"{src_iri} a drift:Source ;\n"
-        f"    rdfs:label \"Wikipedia revision history — {word}\"@en ;\n"
+        f"    rdfs:label \"Wikipedia revision history: {word}\"@en ;\n"
         f"    drift:sourceURL \"{article_url}\"^^xsd:anyURI ;\n"
         f"    skos:note \"Account-creation cohort proxy; no editor handles or PII stored.\"@en .\n"
     )
@@ -202,7 +202,7 @@ def emit_ttl(
         gid = f"wdr:group-wiki-{cohort}"
         lines.append(
             f"{gid} a drift:Group ;\n"
-            f"    rdfs:label \"Wikipedia editors — {cohort}\"@en ;\n"
+            f"    rdfs:label \"Wikipedia editors: {cohort}\"@en ;\n"
             f"    drift:groupKind drift:Generational ;\n"
             f"    skos:note \"{doc}\"@en .\n"
         )

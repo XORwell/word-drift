@@ -7,13 +7,13 @@
 @prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
-# Hacker News sketch — word = based.
+# Hacker News sketch: word = based.
 # Sense classification is heuristic (see etl/hn_ingest.py). Only
 # aggregated counts are stored; no user handles, story IDs, or
 # comment text.
 
 wdr:src-hn-based-search a drift:Source ;
-    rdfs:label "Hacker News full-text search via Algolia — based"@en ;
+    rdfs:label "Hacker News full-text search via Algolia: based"@en ;
     drift:sourceURL "https://hn.algolia.com/api/v1/search?query=based"^^xsd:anyURI ;
     skos:note "Aggregated counts only; no user handles or text spans stored."@en .
 

@@ -1,27 +1,34 @@
-version: "3.9"
-
 services:
   word-drift:
-    build: .
+    build:
+      context: .
+      # Read token for the Trails repository while it is private (see Dockerfile).
+      secrets:
+        - git_token
+    # Published on the loopback interface only. Put a reverse proxy in front
+    # for public access (see README, "Running it on a public host").
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    # Mount the sources read-only so data edits need a restart, not a rebuild.
     volumes:
-      - wd_data:/data
       - ./ontology:/app/ontology:ro
       - ./examples:/app/examples:ro
       - ./data:/app/data:ro
       - ./site:/app/site:ro
     environment:
+      HOST: "0.0.0.0"
       PORT: "8080"
-      WORD_DRIFT_STORE: "/data/wd-store"
       TRAILS_ENV: "production"
+      # WD_SPARQL: "on"             # accept caller-supplied SPARQL (off in production)
+      # WD_SPARQL_TIMEOUT: "10"     # seconds before such a query is stopped
+      # WD_SPARQL_MEMORY_MB: "256"  # memory such a query may use
+      # WD_RATE_LIMIT: "60"         # /api/* requests per client per minute
+      # TRAILS_HTTP_TOKEN: "..."    # require a bearer token on /invoke, /mcp, /graphql
+    read_only: true
+    tmpfs:
+      - /tmp
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s  # data loading takes ~10-30s
 
-volumes:
-  wd_data:
+secrets:
+  git_token:
+    environment: GIT_TOKEN

@@ -8,11 +8,11 @@
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M6: Querdenker platform overlay
+# WORD-DRIFT 3.0, M6: Querdenker platform overlay
 # Composes with examples/querdenker.ttl + querdenker-multigroup.ttl.
 # Adds 4 Platforms (Reddit, Twitter/X, mainstream press, parliamentary
 # Bundestag protocols) and Group/Platform-conditioned MeaningAttribution
-# records for 2020 and 2023 — the years where the platform split
+# records for 2020 and 2023, the years where the platform split
 # matters most.
 #
 # Picture: the pejorative reading hits mainstream press fast (2020) but

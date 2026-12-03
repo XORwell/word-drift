@@ -3,55 +3,45 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# System deps: git to fetch Trails from source, curl for the healthcheck,
-# ca-certificates + libssl for pyoxigraph's TLS.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git curl libssl-dev ca-certificates \
+# git is needed to fetch Trails from source.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Install Trails from the framework repo. The `trails` package lives in the
-# `python/` subdirectory; the build backend is setuptools (pure Python — the
-# kernel falls back to the pyoxigraph `_pybackend` store, so no Rust toolchain
-# is needed).
+# Trails is not on PyPI; it is installed from its git repository. The package
+# lives in the `python/` subdirectory and builds with setuptools (pure Python:
+# the kernel uses the pyoxigraph backend, so no Rust toolchain is needed).
 #
-# Two source paths:
-#   1. Private mirror — set ``TRAILS_GIT_URL`` to a full ``git+https://…``
-#      URL (without the ``oauth2:TOKEN@`` prefix; the build wires the
-#      token in via the BuildKit secret named ``git_token``). The host,
-#      org and repo path are deployment-specific and live OUT of this
-#      file. Set TRAILS_GIT_URL and the ``git_token`` secret together; a
-#      token alone with no URL falls back to the public mirror.
-#   2. Public mirror at TRAILS_PUBLIC_REF (default github.com/XORwell/trails).
-#      Used when neither TRAILS_GIT_URL nor the secret is provided.
+# TRAILS_PIN is the commit, tag or branch word-drift is built against. It must
+# lie in the range declared in trails_compat.py: trails_compat.enforce()
+# refuses to start the app in production otherwise.
 #
-# BuildKit secret usage (host-agnostic; the URL is provided at build time):
+# Two sources:
+#   1. The repository at TRAILS_PUBLIC_REF (default github.com/XORwell/trails).
+#      While that repository is private, the build needs a read token, passed
+#      as a BuildKit secret so it is never written to an image layer:
 #
-#       DOCKER_BUILDKIT=1 docker build \
-#           --build-arg TRAILS_GIT_URL="git+https://YOUR.HOST/path/to/framework.trails.git" \
-#           --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift-on-trails .
+#        DOCKER_BUILDKIT=1 docker build \
+#            --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift .
 #
-# TRAILS_PIN is the exact git commit / tag / branch that word-drift is built
-# against. It MUST match the range declared in trails_compat.py. The runtime
-# check in trails_compat.enforce() refuses to start the app in production if
-# these drift apart, so an ops error here is loud and fail-fast.
-ARG TRAILS_PIN=0f33c59
+#   2. Another mirror: set TRAILS_GIT_URL to its `git+https://…` URL (without
+#      credentials) and pass the token for it as the same secret.
+ARG TRAILS_PIN=144620c
 ARG TRAILS_GIT_URL=
 ARG TRAILS_PUBLIC_REF=git+https://github.com/XORwell/trails.git@${TRAILS_PIN}#subdirectory=python
-RUN --mount=type=secret,id=gitea_token,target=/run/secrets/gitea_token,required=false \
-    --mount=type=secret,id=git_token,target=/run/secrets/git_token,required=false \
-    TOKEN="$(cat /run/secrets/git_token 2>/dev/null || cat /run/secrets/gitea_token 2>/dev/null || true)"; \
-    if [ -n "$TOKEN" ] && [ -n "${TRAILS_GIT_URL}" ]; then \
-        # Pre-clone with full history so pip's checkout of an arbitrary
-        # commit SHA succeeds (pip's git+https path uses a shallow clone
-        # that breaks `git checkout <commit-on-non-tip>`). Install from the
-        # local checkout's python/ subdir. Strip the leading "git+" so the
-        # remainder is a plain git URL we can hand to `git clone`.
-        TRAILS_CLONE_URL="${TRAILS_GIT_URL#git+}"; \
-        TRAILS_CLONE_URL="$(echo "${TRAILS_CLONE_URL}" | sed -E "s#^(https?://)#\1oauth2:${TOKEN}@#")"; \
-        git clone --depth 50 "${TRAILS_CLONE_URL}" /tmp/trails-src && \
+# The token is handed to git through a credential helper that reads the secret
+# file. It is never part of a URL: pip prints the URLs it clones, and a token
+# in the URL would end up in the build log.
+RUN --mount=type=secret,id=git_token,target=/run/secrets/git_token,required=false \
+    export GIT_TERMINAL_PROMPT=0; \
+    if [ -s /run/secrets/git_token ]; then \
+        export GIT_CONFIG_COUNT=1 \
+               GIT_CONFIG_KEY_0=credential.helper \
+               GIT_CONFIG_VALUE_0='!f() { echo username=oauth2; echo "password=$(cat /run/secrets/git_token)"; }; f'; \
+    fi; \
+    if [ -n "${TRAILS_GIT_URL}" ]; then \
+        # Clone with some history so a commit that is not a branch tip can be
+        # checked out, then install from the checkout's python/ directory.
+        git clone --depth 50 "${TRAILS_GIT_URL#git+}" /tmp/trails-src && \
         cd /tmp/trails-src && git checkout -q "${TRAILS_PIN}" && \
         pip install --no-cache-dir "trails[http] @ file:///tmp/trails-src/python" && \
         cd / && rm -rf /tmp/trails-src; \
@@ -59,13 +49,26 @@ RUN --mount=type=secret,id=gitea_token,target=/run/secrets/gitea_token,required=
         pip install --no-cache-dir "trails[http] @ ${TRAILS_PUBLIC_REF}"; \
     fi
 
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
 COPY . .
 
-ENV PORT=8080
-ENV WORD_DRIFT_STORE=/data/wd-store
-ENV TRAILS_ENV=production
+# The files behind the downloads page are build products, not part of the repo.
+RUN python scripts/export-downloads.py
 
-VOLUME ["/data"]
+# The app only reads its sources; run it without root.
+RUN useradd --system --no-create-home worddrift
+USER worddrift
+
+ENV HOST=0.0.0.0 \
+    PORT=8080 \
+    TRAILS_ENV=production
+
 EXPOSE 8080
+
+# Loading the sources takes about 5 s before the port opens.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ.get('PORT', '8080'), timeout=5)"]
 
 CMD ["python", "app.py"]

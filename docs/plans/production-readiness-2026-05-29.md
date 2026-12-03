@@ -186,7 +186,7 @@ Worth recording explicitly so future audits don't redo the same work:
 
 - **No SQL/SPARQL injection in any tested capability or REST endpoint** — the W1 parameter-binding work is fully in place; CQ02/CQ13/CQ14, every metric endpoint, the SDK `sparql()` surface are all clean.
 - **No `Co-Authored-By` trailers** in any commit pushed today (per the workspace rule).
-- **No private-infra leaks** in either repo after today's host scrub (`git.xorwell.de`, `89.167.109.237`, `/home/(c|dev)/`, `nennemann-*` all replaced or .gitignored).
+- **No private-infra leaks** in either repo after today's host scrub (the private git host, the server address, local home paths and private repository names are all replaced or .gitignored; the patterns are listed in `.github/forbidden-patterns.txt`).
 - **No `eval` / `exec` / unsafe `pickle.loads` / unsafe `yaml.load`** in either repo on the production code paths (B audit explicitly checked).
 - **`hmac.compare_digest` is used correctly** for the Bearer-token compare (`http_adapter.py:563`); only the word-drift admin-refresh path uses unsafe `!=`.
 - **CSP `script-src 'self'`** (no `'unsafe-inline'`) confirmed live on word-drift after W9; verified by curl on `https://word-drift.xorwell.de`.

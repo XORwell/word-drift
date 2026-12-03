@@ -5,7 +5,7 @@
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
 # =============================================================
-# WORD-DRIFT 3.0 — M7: emotional framing overlay
+# WORD-DRIFT 3.0, M7: emotional framing overlay
 # Reifies the affective loading of selected Querdenker
 # MeaningAttribution records from M2. Each EmotionalFraming
 # carries scalar valence/arousal/loading + a categorical

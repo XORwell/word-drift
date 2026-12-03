@@ -138,7 +138,10 @@ def test_sparql_endpoint_rejects_mutation(payload):
     except ImportError as exc:
         pytest.skip(f"app not ready: {exc}")
     r = client.get("/api/sparql", params={"query": payload})
-    assert r.status_code == 403, f"payload {payload!r} should be 403, got {r.status_code}"
+    # guards.run_guarded_sparql answers 400 for everything that is not a
+    # plain SELECT or ASK (403 is kept for "the endpoint is switched off").
+    assert r.status_code == 400, f"payload {payload!r} should be 400, got {r.status_code}"
+    assert "error" in r.json()
 
 
 def test_sparql_endpoint_rejects_oversized_query():
@@ -148,4 +151,5 @@ def test_sparql_endpoint_rejects_oversized_query():
         pytest.skip(f"app not ready: {exc}")
     big = "SELECT * WHERE { ?s ?p ?o } # " + ("x" * 10_000)
     r = client.get("/api/sparql", params={"query": big})
-    assert r.status_code == 413
+    # The length bound sits on the route signature, so FastAPI answers 422.
+    assert r.status_code == 422

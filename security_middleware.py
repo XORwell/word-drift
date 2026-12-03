@@ -26,16 +26,14 @@ deliberately stay uncached so deploys propagate immediately.
 """
 from __future__ import annotations
 
-import collections
 import logging
-import os
-import threading
-import time
 from typing import Any, Callable
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+
+import guards
 
 logger = logging.getLogger("word_drift.security")
 
@@ -49,12 +47,17 @@ logger = logging.getLogger("word_drift.security")
 # script-src therefore no longer needs 'unsafe-inline'. style-src keeps
 # 'unsafe-inline' because the downloads page still ships per-page <style>
 # blocks; converting those to external CSS is a follow-up.
+#
+# The trigger card in the explorer loads a summary from Wikidata and
+# Wikipedia (see site/datenschutz.html), so those hosts are allowed for
+# fetch and the Wikimedia upload host for the thumbnail.  Without them the
+# card stays empty on this server while it works on a static host.
 _CSP = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; "
-    "connect-src 'self'"
+    "img-src 'self' data: https://upload.wikimedia.org; "
+    "connect-src 'self' https://www.wikidata.org https://*.wikipedia.org"
 )
 
 _SECURITY_HEADERS: dict[str, str] = {
@@ -129,29 +132,6 @@ class StripCORSMiddleware(BaseHTTPMiddleware):
 # ---------------------------------------------------------------------------
 
 
-class _PerIPBucket:
-    """Tiny token-bucket-ish sliding window keyed by client IP."""
-
-    def __init__(self, max_requests: int, window_seconds: int) -> None:
-        self.max_requests = max_requests
-        self.window = window_seconds
-        self._lock = threading.Lock()
-        self._buckets: dict[str, collections.deque[float]] = {}
-
-    def check(self, ip: str) -> tuple[bool, int]:
-        now = time.monotonic()
-        cutoff = now - self.window
-        with self._lock:
-            dq = self._buckets.setdefault(ip, collections.deque())
-            while dq and dq[0] <= cutoff:
-                dq.popleft()
-            if len(dq) >= self.max_requests:
-                retry_after = int(dq[0] + self.window - now) + 1
-                return False, max(retry_after, 1)
-            dq.append(now)
-            return True, 0
-
-
 # Paths under /api/ that the site itself hits frequently and that we
 # don't want to throttle: the docker healthcheck and the cacheable
 # graph documents (served outside /api/ anyway, but listed here as a
@@ -174,7 +154,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     def __init__(self, app, max_requests: int, window_seconds: int = 60) -> None:
         super().__init__(app)
-        self.bucket = _PerIPBucket(max_requests, window_seconds)
+        # guards.RateLimiter bounds its own state: idle clients are dropped
+        # and at most 10,000 are tracked, so a flood of distinct addresses
+        # cannot grow the table without limit.
+        self.limiter = guards.RateLimiter(max_requests, float(window_seconds))
         self.max_requests = max_requests
         self.window_seconds = window_seconds
 
@@ -192,12 +175,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         client_ip = request.client.host if request.client else "unknown"
-        allowed, retry_after = self.bucket.check(client_ip)
-        if not allowed:
+        retry_after = self.limiter.check(client_ip)
+        if retry_after:
             return JSONResponse(
                 {"error": "rate limit exceeded"},
                 status_code=429,
-                headers={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(int(retry_after) + 1)},
             )
         return await call_next(request)
 
@@ -285,8 +268,9 @@ def install(app) -> None:
     - RateLimit runs FIRST on the request (added LAST) so it short-
       circuits before any business logic.
     """
-    rate_limit = int(os.environ.get("WD_RATE_LIMIT", "60"))
-    window = int(os.environ.get("WD_RATE_LIMIT_WINDOW_S", "60"))
+    # A malformed value falls back to the default instead of stopping the start.
+    rate_limit = guards.rate_limit_from_env()
+    window = guards._env_int("WD_RATE_LIMIT_WINDOW_S", 60, minimum=1)
 
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(StripCORSMiddleware)
