@@ -19,14 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-The MIT license above applies to all source code in this repository:
-Python scripts, shell scripts, JavaScript, HTML/CSS, Makefile, and
-configuration files.
-
-The ontology modules (ontology/*.ttl), SHACL shapes (shapes/*.ttl),
-SPARQL queries (queries/**/*.rq), and example/data RDF files
-(examples/*.ttl, data/*.ttl) are licensed separately under CC-BY-4.0.
-See LICENSE-DATA for the full notice.

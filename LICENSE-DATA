@@ -8,7 +8,9 @@ Applies to:
                        the author holds rights in it (see "Third-party
                        sources" below)
 
-The code in this repository is under the MIT License (see LICENSE).
+The source code in this repository (Python, shell scripts, JavaScript,
+HTML/CSS, Makefile and configuration files) is under the MIT License,
+see LICENSE.
 
 Full legal text: https://creativecommons.org/licenses/by/4.0/legalcode
 
