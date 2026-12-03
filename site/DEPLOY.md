@@ -1,15 +1,26 @@
-# WORD-DRIFT — Static Site Deployment
+# WORD-DRIFT: deploying the static site
 
-## Prerequisites
+`site/` is self-contained. The explorer loads `graph-core.json`,
+`graph-detail.json` and `trigger-coords.json` by relative path, so it runs
+from any static host and under a sub-path. No backend is needed.
 
-Generate `graph.json` before serving the site:
+## Before you deploy: refresh the data snapshot
+
+`graph-core.json` and `graph-detail.json` are build products of the Turtle
+sources. Nothing rebuilds them on deploy. After a change to `ontology/`,
+`examples/`, `data/` or `graph_builder.py`:
 
 ```bash
-python viz/export.py          # writes viz/data/graph.json
-cp viz/data/graph.json site/  # already done; re-run after data updates
+make export           # rewrites site/graph-core.json and site/graph-detail.json
+make check-snapshot   # exits 1 if they are out of date
 ```
 
----
+Both need the Trails framework installed (see the README). Commit the result.
+
+The files behind the downloads page (`site/downloads/`: claims ledger, CSV
+tables, RDF dumps) are build products too, but they are not committed. Both
+deploy paths below build them with `scripts/export-downloads.py`, which needs
+rdflib only. For a local preview run `make downloads` once.
 
 ## Local preview
 
@@ -18,60 +29,35 @@ python -m http.server 8000 -d site
 # Open: http://localhost:8000
 ```
 
-All three pages (`index.html`, `explore.html`, `about.html`) and the D3
-visualiser work fully from `file://` is NOT supported (fetch() of graph.json
-requires a server); use the http.server command above.
+Opening the files via `file://` does not work, because the explorer fetches
+its data.
 
----
+## GitHub Pages
 
-## Option 1: Gitea Pages
+`.github/workflows/pages.yml` publishes `site/` on every push to `main` that
+touches `site/` or the Turtle sources. It first runs
+`scripts/set-hosting.py --target github`, so the privacy page
+(`datenschutz.html`) names GitHub as the host regardless of what is committed,
+and then builds the download files.
 
-Gitea Pages serves from a branch named `pages` (or `gh-pages`) at
-`https://<host>/pages/<user>/<repo>/`.
+## Own server
 
 ```bash
-git checkout --orphan pages
-git reset --hard
-cp -r site/* .                   # flatten site/ into root
-git add -A
-git commit -m "chore: publish static site"
-git push origin pages
+WORDDRIFT_DEST=user@host:/var/www/word-drift ./scripts/deploy-selfhost.sh
 ```
 
-Configure Pages in the repo settings: Source = branch `pages`, folder = `/`.
+The script switches the privacy page to the self-hosted wording
+(`scripts/set-hosting.py --target selfhost`), builds the download files and
+then syncs `site/` with rsync. Without a destination it stops before the sync
+and prints the command.
 
----
+This path is manual on purpose: do not automate it. Publishing to a public URL
+needs the maintainer's approval.
 
-## Option 2: GitHub Pages
+To run the live API instead of the static files, see "Running it on a public
+host" in the README.
 
-Same as Gitea Pages. Push the `site/` directory to the `gh-pages` branch
-(or configure Pages to serve from `site/` on `main`):
-
-```yaml
-# .github/workflows/pages.yml
-name: Deploy Pages
-on:
-  push:
-    branches: [main]
-    paths: ["site/**", "viz/export.py"]
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install rdflib pyshacl
-      - run: python viz/export.py && cp viz/data/graph.json site/
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./site
-```
-
----
-
-## Option 3: nginx (any VPS)
+### nginx
 
 Copy the `site/` directory to the server:
 
@@ -105,7 +91,7 @@ server {
 
 ---
 
-## Option 4: Caddy (recommended for owned infra)
+### Caddy
 
 Sample Caddyfile snippet. Place `site/` at `/var/www/word-drift`:
 
@@ -114,7 +100,7 @@ word-drift.yourdomain.de {
     root * /var/www/word-drift
     file_server
 
-    # Serve graph.json with correct headers
+    # Serve the JSON data with correct headers
     @json {
         path *.json
     }
@@ -138,17 +124,9 @@ No additional certbot setup required.
 
 ## Deployment checklist
 
-- [ ] `python viz/export.py` run and `site/graph.json` present
-- [ ] `index.html`, `explore.html`, `about.html` all link to `assets/site.css`
-- [ ] `explore.html` fetches `graph.json` (relative URL, same directory)
-- [ ] No 404s on `assets/site.css` or `graph.json` in browser devtools
-- [ ] Local preview working: `python -m http.server 8000 -d site`
-
----
-
-## Notes on the workspace infra
-
-This workspace runs on owned servers (nennemann-infra, see
-`docs/` for Tailscale and Caddy config references). Static files can be dropped
-into any Caddy-served directory. **Do not deploy automatically** -- human
-approval required before publishing to any public URL.
+- [ ] `make check-snapshot` passes
+- [ ] The privacy page names the right host (`python scripts/set-hosting.py --check`)
+- [ ] `explore.html` loads `graph-core.json` (relative URL, same directory)
+- [ ] No 404s on `assets/` or the JSON files in the browser's network panel
+- [ ] The buttons on `downloads.html` deliver files
+- [ ] Local preview works: `python -m http.server 8000 -d site`

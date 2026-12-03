@@ -270,7 +270,7 @@
             </div>
           </div>
           <div class="dl-actions">
-            <a class="dl-btn" href="../data/nanopub/word-drift-nanopubs.trig" download>Download .trig</a>
+            <a class="dl-btn" href="https://github.com/XORwell/word-drift/blob/v1.0/data/nanopub/word-drift-nanopubs.trig" target="_blank" rel="noopener">View .trig (v1.0)</a>
           </div>
         </div>
       </div>
@@ -290,17 +290,17 @@
     </div>
 
     <pre class="cite-block"># Regenerate the claims ledger, CSVs, and RDF serializations:
-make export
+make downloads
 
-# Full quality gate + frozen-release checklist (does NOT publish anything):
-make release
-#   = validate (SHACL) + test (pytest) + lint-data + check-qids + stats</pre>
+# Quality gates:
+make validate   # SHACL shapes + data lint
+make test       # pytest</pre>
 
     <div class="about-grid" style="margin-top: 1.75rem;">
       <div class="about-block">
         <h3>SHACL validation gate</h3>
         <p>
-          <code>make validate</code> runs <code>validate.py</code>, loading the
+          <code>make validate</code> runs <code>scripts/check-data.py</code>, loading the
           ontology modules and the
           <a href="https://github.com/XORwell/word-drift/tree/main/shapes" target="_blank" rel="noopener">SHACL shapes</a>
           (<code>causal-hypothesis-shape.ttl</code>,
@@ -312,8 +312,8 @@ make release
       <div class="about-block">
         <h3>QID gate</h3>
         <p>
-          <code>make check-qids</code> runs
-          <a href="https://github.com/XORwell/word-drift/blob/main/scripts/audit-trigger-qids.py" target="_blank" rel="noopener">audit-trigger-qids.py</a>:
+          Part of the v1.0 pipeline, not of the current build:
+          <a href="https://github.com/XORwell/word-drift/blob/v1.0/scripts/audit-trigger-qids.py" target="_blank" rel="noopener">audit-trigger-qids.py</a>:
           every trigger <code>owl:sameAs</code> must resolve to a verified-OK
           Wikidata entity (no categories, disambiguation pages, deleted items, or
           label mismatches).
@@ -322,20 +322,21 @@ make release
       <div class="about-block">
         <h3>Lint gate</h3>
         <p>
-          <code>make lint-data</code> runs
-          <a href="https://github.com/XORwell/word-drift/blob/main/scripts/lint-data.py" target="_blank" rel="noopener">lint-data.py</a>
-          for data-shape checks beyond SHACL (year ranges, dangling references,
-          orphaned senses).
+          <code>make validate</code> also runs the lint checks of
+          <a href="https://github.com/XORwell/word-drift/blob/main/scripts/check-data.py" target="_blank" rel="noopener">check-data.py</a>
+          for invariants beyond SHACL (year format, a source on every
+          hypothesis, a date on every trigger, duplicate example files).
         </p>
       </div>
       <div class="about-block">
         <h3>Competency SPARQL</h3>
         <p>
           The
-          <a href="https://github.com/XORwell/word-drift/tree/main/queries/competency" target="_blank" rel="noopener">12 competency questions</a>
-          (<code>queries/competency/*.rq</code>) encode what the graph should be
-          able to answer. Run them all with
-          <a href="https://github.com/XORwell/word-drift/blob/main/scripts/run-competency-questions.py" target="_blank" rel="noopener">run-competency-questions.py</a>.
+          <a href="https://github.com/XORwell/word-drift/blob/main/capabilities/competency.py" target="_blank" rel="noopener">12 competency questions</a>
+          (<code>capabilities/competency.py</code>) encode what the graph should be
+          able to answer. <code>make test</code> runs them all; the live
+          application serves them at <code>/api/cq/01</code> to
+          <code>/api/cq/12</code>.
           The causal joins (cq01, cq02, cq09) are the ones pure detection data
           cannot answer.
         </p>
@@ -369,7 +370,7 @@ make release
         <div class="about-block">
           <h3>Data card</h3>
           <p>
-            <a href="https://github.com/XORwell/word-drift/blob/main/docs/data-card.md" target="_blank" rel="noopener">docs/data-card.md</a>
+            <a href="https://github.com/XORwell/word-drift/blob/v1.0/docs/data-card.md" target="_blank" rel="noopener">docs/data-card.md</a>
             &mdash; composition, intended use, known biases and limitations,
             FAIR distribution.
           </p>
@@ -377,14 +378,14 @@ make release
         <div class="about-block">
           <h3>Wikidata audit</h3>
           <p>
-            <a href="https://github.com/XORwell/word-drift/blob/main/data/reports/wikidata-audit.md" target="_blank" rel="noopener">wikidata-audit.md</a>
+            <a href="https://github.com/XORwell/word-drift/blob/v1.0/data/reports/wikidata-audit.md" target="_blank" rel="noopener">wikidata-audit.md</a>
             &mdash; resolution status of every trigger <code>owl:sameAs</code> link.
           </p>
         </div>
         <div class="about-block">
           <h3>Verification reports</h3>
           <p>
-            <a href="https://github.com/XORwell/word-drift/tree/main/data/reports" target="_blank" rel="noopener">data/reports/verify-chunk*.md</a>
+            <a href="https://github.com/XORwell/word-drift/tree/v1.0/data/reports" target="_blank" rel="noopener">data/reports/verify-chunk*.md</a>
             &mdash; per-chunk manual verification of curated claims against their
             sources.
           </p>
@@ -392,9 +393,9 @@ make release
         <div class="about-block">
           <h3>Inter-annotator agreement</h3>
           <p>
-            <a href="https://github.com/XORwell/word-drift/tree/main/eval/iaa" target="_blank" rel="noopener">eval/iaa/</a>
+            <a href="https://github.com/XORwell/word-drift/tree/v1.0/eval/iaa" target="_blank" rel="noopener">eval/iaa/</a>
             (annotation sheet, key, kappa script) and
-            <a href="https://github.com/XORwell/word-drift/blob/main/data/reports/iaa-pilot.md" target="_blank" rel="noopener">iaa-pilot.md</a>.
+            <a href="https://github.com/XORwell/word-drift/blob/v1.0/data/reports/iaa-pilot.md" target="_blank" rel="noopener">iaa-pilot.md</a>.
             An LLM reliability baseline, not human ground truth; a human round is
             the documented next step.
           </p>
@@ -402,9 +403,7 @@ make release
         <div class="about-block">
           <h3>Design decisions</h3>
           <p>
-            <a href="https://github.com/XORwell/word-drift/tree/main/docs/plans" target="_blank" rel="noopener">docs/plans/</a>
-            (research-grade plan + waves) and
-            <a href="https://github.com/XORwell/word-drift/blob/main/docs/research-log.md" target="_blank" rel="noopener">docs/research-log.md</a>
+            <a href="https://github.com/XORwell/word-drift/blob/v1.0/docs/research-log.md" target="_blank" rel="noopener">docs/research-log.md</a>
             &mdash; the running record of what was built and why.
           </p>
         </div>
@@ -420,7 +419,7 @@ make release
       <p>
         If you use the schema, data, or visualiser in your research, please cite
         the repository. Machine-readable metadata is in
-        <a href="https://github.com/XORwell/word-drift/blob/main/CITATION.cff" target="_blank" rel="noopener">CITATION.cff</a>.
+        <a href="https://github.com/XORwell/word-drift/blob/v1.0/CITATION.cff" target="_blank" rel="noopener">CITATION.cff</a>.
         A companion paper describing the causal ontology layer is in preparation;
         this entry will be updated when it is published.
       </p>
