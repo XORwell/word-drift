@@ -88,3 +88,21 @@ terms of its source:
 
   data/wikidata_triggers.ttl and all owl:sameAs links to wikidata.org
       Wikidata, CC0 1.0.
+
+  data/dwug-de.ttl, data/dwug-en.ttl
+      DWUG DE and DWUG EN v2.4.0 (Schlechtweg et al.), IMS Stuttgart, as
+      above. Per-annotator weights computed from the pair judgments; no
+      usage texts.
+
+  data/bundestag-sample.ttl
+      Plenary protocols of the German Bundestag.
+      https://www.bundestag.de/dokumente/protokolle/plenarprotokolle
+      Counts per parliamentary group; no speech text, no speaker.
+
+  data/hn-sample.ttl
+      Hacker News search (Algolia). https://hn.algolia.com/api
+      Aggregated counts; no comment text, no user name.
+
+  data/wiki-revisions-querdenker.ttl
+      Revision history of one German Wikipedia article, via the MediaWiki
+      API. Counts per editor cohort; no article text, no editor name.

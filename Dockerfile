@@ -11,16 +11,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 # lives in the `python/` subdirectory and builds with setuptools (pure Python:
 # the kernel uses the pyoxigraph backend, so no Rust toolchain is needed).
 #
-# While that repository is private, the build needs a read token, passed as a
-# BuildKit secret so it is never written to an image layer:
+# TRAILS_PIN is the commit, tag or branch word-drift is built against. It must
+# lie in the range declared in trails_compat.py: trails_compat.enforce()
+# refuses to start the app in production otherwise.
 #
-#   DOCKER_BUILDKIT=1 docker build \
-#       --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift .
+# Two sources:
+#   1. The repository at TRAILS_PUBLIC_REF (default github.com/XORwell/trails).
+#      While that repository is private, the build needs a read token, passed
+#      as a BuildKit secret so it is never written to an image layer:
 #
-# Without the secret the build uses TRAILS_REF as is and fails if the
-# repository cannot be read. Pin TRAILS_REF to a commit for reproducible builds:
-#   --build-arg TRAILS_REF=git+https://github.com/XORwell/trails.git@<commit>#subdirectory=python
-ARG TRAILS_REF=git+https://github.com/XORwell/trails.git#subdirectory=python
+#        DOCKER_BUILDKIT=1 docker build \
+#            --secret id=git_token,src=<(printf %s "$GIT_TOKEN") -t word-drift .
+#
+#   2. Another mirror: set TRAILS_GIT_URL to its `git+https://…` URL (without
+#      credentials) and pass the token for it as the same secret.
+ARG TRAILS_PIN=144620c
+ARG TRAILS_GIT_URL=
+ARG TRAILS_PUBLIC_REF=git+https://github.com/XORwell/trails.git@${TRAILS_PIN}#subdirectory=python
 # The token is handed to git through a credential helper that reads the secret
 # file. It is never part of a URL: pip prints the URLs it clones, and a token
 # in the URL would end up in the build log.
@@ -31,7 +38,16 @@ RUN --mount=type=secret,id=git_token,target=/run/secrets/git_token,required=fals
                GIT_CONFIG_KEY_0=credential.helper \
                GIT_CONFIG_VALUE_0='!f() { echo username=oauth2; echo "password=$(cat /run/secrets/git_token)"; }; f'; \
     fi; \
-    pip install --no-cache-dir "trails[http] @ ${TRAILS_REF}"
+    if [ -n "${TRAILS_GIT_URL}" ]; then \
+        # Clone with some history so a commit that is not a branch tip can be
+        # checked out, then install from the checkout's python/ directory.
+        git clone --depth 50 "${TRAILS_GIT_URL#git+}" /tmp/trails-src && \
+        cd /tmp/trails-src && git checkout -q "${TRAILS_PIN}" && \
+        pip install --no-cache-dir "trails[http] @ file:///tmp/trails-src/python" && \
+        cd / && rm -rf /tmp/trails-src; \
+    else \
+        pip install --no-cache-dir "trails[http] @ ${TRAILS_PUBLIC_REF}"; \
+    fi
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

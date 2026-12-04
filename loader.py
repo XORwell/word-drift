@@ -89,10 +89,10 @@ def load_all_ttl(
     """
     import rdflib  # deferred so the module is importable without it
 
-    from trails.runtime import _kernel_store
+    from trails.sdk import kernel_store
 
     root = Path(data_root) if data_root is not None else _DEFAULT_DATA_ROOT
-    store = _kernel_store()
+    store = kernel_store()
 
     with _LOAD_LOCK:
         existing = triple_count()
@@ -147,23 +147,22 @@ def kg_handle(trace_id: str = "") -> Any:
     """Return a Trails KG handle on the kernel store, for read-only use."""
     import uuid
 
-    from trails import Context
-    from trails.runtime import _kernel_store
+    from trails.sdk import Context, kernel_store
 
     context = Context(
         trace_id=trace_id or uuid.uuid4().hex,
         principal="anonymous",
-        store=_kernel_store(),
+        store=kernel_store(),
     )
     return context.kg
 
 
 def triple_count() -> int:
     """Return the number of triples in the default graph of the kernel store."""
-    from trails.runtime import _kernel_store
+    from trails.sdk import kernel_store
 
     # The store returns SELECT bindings as plain strings: ``[{"n": "123"}]``.
-    for row in _kernel_store().query(_COUNT_QUERY, "word-drift-count"):
+    for row in kernel_store().query(_COUNT_QUERY, "word-drift-count"):
         value = row.get("n")
         if value is not None:
             return int(value)

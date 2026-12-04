@@ -2,7 +2,8 @@
 
 The explorer (`explore.html`) consumes JSON built by `graph_builder.py`. The
 live application serves it from memory; `make export` writes the same bytes to
-`site/graph-core.json` and `site/graph-detail.json` for static hosting. The
+`site/graph-core.json` and `site/graph-detail.json` for static hosting, next
+to `site/graph-distribution.json` for the Distribution tab. The
 split exists so the explorer can paint immediately from a small core file and
 pull heavy per-word detail lazily, instead of blocking first paint on the full
 document.
@@ -14,6 +15,7 @@ document.
 | `graph.json` | Full union document (back-compat, unchanged shape). Served by the live application only; not part of the static snapshot. | Not needed by the split loader; kept for tools/back-compat. |
 | `graph-core.json` | Everything for first paint, with LIGHT words (no heavy per-word detail). | On first paint. |
 | `graph-detail.json` | Map `wordId -> heavy per-word fields`. | Lazily, or once in the background after first paint. |
+| `graph-distribution.json` | 3.0: per word its senses, groups, regions, platforms, attributions, yearly metrics and memetic events, plus the `cemetery` list. Built by `build_graph_distribution` in `app.py`. | When the Distribution tab is opened. |
 
 ## `graph-core.json`
 

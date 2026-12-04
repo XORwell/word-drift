@@ -130,7 +130,9 @@ def test_competency_route_validates_parameters(client):
     assert client.get("/api/cq/01", params={"limit": 100000}).status_code == 422
     assert client.get("/api/cq/06", params={"year_from": 1, "year_to": 99999}).status_code == 422
     assert client.get("/api/cq/02", params={"word": 'a"b'}).json() == []
-    assert client.get("/api/cq/13").status_code == 404
+    assert client.get("/api/cq/13", params={"year": 5}).status_code == 422
+    assert client.get("/api/cq/15", params={"threshold": 2}).status_code == 422
+    assert client.get("/api/cq/16").status_code == 404
 
 
 def test_competency_questions_are_capabilities_too(client):
@@ -138,6 +140,10 @@ def test_competency_questions_are_capabilities_too(client):
     expected = {name for _n, name, _q, _s in app._PLAIN_CQS} | {
         "cq_most_reframed", "cq_hypotheses_for_word", "cq_triggers_in_date_range",
         "graph_core", "graph_detail", "graph_full", "health", "sparql_query",
+        "cq_groups_attributing_word", "cq_region_distribution", "cq_semantic_cemetery",
+        "metric_semantic_entropy", "metric_semantic_fragmentation",
+        "metric_group_divergence", "metric_platform_divergence",
+        "metric_emotional_drift", "metric_timeline",
     }
     assert expected <= names
     response = client.post("/invoke/cq_most_reframed", json={"limit": 2})
